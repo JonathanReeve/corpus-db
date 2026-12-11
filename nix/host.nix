@@ -80,7 +80,10 @@ in
   services.anubis.instances.corpus-db = {
     enable = true;
     settings = {
+      BIND_NETWORK = "tcp";
       BIND = "127.0.0.1:${toString anubisPort}";
+      METRICS_BIND_NETWORK = "tcp";
+      METRICS_BIND = "127.0.0.1:9093";
       TARGET = "http://127.0.0.1:${toString appPort}";
       DIFFICULTY = 4;
       SERVE_ROBOTS_TXT = false;
@@ -141,18 +144,31 @@ in
   services.crowdsec = {
     enable = true;
     autoUpdateService = true;
-    settings.general.api.server.enable = true;
-    localConfig.acquisitions = [
-      {
-        source = "journalctl";
-        journalctl_filter = [ "_SYSTEMD_UNIT=sshd.service" ];
-        labels.type = "syslog";
-      }
-      {
-        filenames = [ "/var/log/caddy/access.log" ];
-        labels.type = "caddy";
-      }
+    extraGroups = [
+      "systemd-journal"
+      "caddy"
     ];
+    readOnlyPaths = [ "/var/log/caddy" ];
+    hub.collections = [
+      "crowdsecurity/linux"
+      "crowdsecurity/sshd"
+      "crowdsecurity/caddy"
+      "crowdsecurity/http-cve"
+    ];
+    settings = {
+      config.api.server.enable = true;
+      acquisitions = [
+        {
+          source = "journalctl";
+          journalctl_filter = [ "_SYSTEMD_UNIT=sshd.service" ];
+          labels.type = "syslog";
+        }
+        {
+          filenames = [ "/var/log/caddy/access.log" ];
+          labels.type = "caddy";
+        }
+      ];
+    };
   };
 
   services.crowdsec-firewall-bouncer.enable = true;

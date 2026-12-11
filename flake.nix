@@ -115,6 +115,8 @@
 
             corpus-fmt = craneLib.cargoFmt {
               inherit src;
+              pname = "corpus-db";
+              version = "2.0.0-alpha.1";
             };
 
             corpus-nextest = craneLib.cargoNextest (

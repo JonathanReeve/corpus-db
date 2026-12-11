@@ -41,6 +41,7 @@ pub fn build_rsync_args(mirror: &str, cfg: &MirrorConfig) -> Vec<String> {
         "-avz".to_string(),
         "--del".to_string(),
         "--prune-empty-dirs".to_string(),
+        "--exclude=images/".to_string(),
         "--include=*/".to_string(),
         "--include=pg*-images.html".to_string(),
         "--include=pg*.html".to_string(),
