@@ -5,9 +5,10 @@ use anyhow::{Context, Result, bail};
 use tracing::{info, warn};
 
 /// Default Project Gutenberg generated EPUB/HTML5/RDF mirrors in priority order.
+/// `rsync.ibiblio.org` is the main PG rsync mirror (typically ~3x faster than `aleph`/`pglaf`).
 pub const DEFAULT_PG_MIRRORS: &[&str] = &[
+    "rsync.ibiblio.org::gutenberg-epub",
     "aleph.gutenberg.org::gutenberg-epub",
-    "ftp.ibiblio.org::gutenberg-epub",
     "gutenberg.pglaf.org::gutenberg-epub",
 ];
 
@@ -35,7 +36,9 @@ impl MirrorConfig {
     }
 }
 
-/// Build the exact `rsync` argument list for mirroring PG HTML5 + RDF + TXT fallback.
+/// Build the exact `rsync` argument list for mirroring PG HTML5 (`pg*-images.html`) + RDF (`pg*.rdf`).
+/// Note: `pg*-images.html` contains zero embedded images (it only references external `images/` files,
+/// which we exclude) and is PG `ebookmaker`'s canonical HTML5 output for all text ebooks.
 pub fn build_rsync_args(mirror: &str, cfg: &MirrorConfig) -> Vec<String> {
     let mut args = vec![
         "-avz".to_string(),
@@ -44,9 +47,7 @@ pub fn build_rsync_args(mirror: &str, cfg: &MirrorConfig) -> Vec<String> {
         "--exclude=images/".to_string(),
         "--include=*/".to_string(),
         "--include=pg*-images.html".to_string(),
-        "--include=pg*.html".to_string(),
         "--include=pg*.rdf".to_string(),
-        "--include=pg*.txt".to_string(),
         "--exclude=*".to_string(),
     ];
     if cfg.dry_run {
