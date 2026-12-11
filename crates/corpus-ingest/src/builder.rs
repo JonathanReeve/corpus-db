@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -12,10 +13,14 @@ use corpus_core::{
 };
 use oxrdf::Quad;
 use rayon::prelude::*;
+use regex::Regex;
 use tracing::{info, warn};
 
 use crate::adapter::{CorpusAdapter, ExtractedText, SourceMetadata};
 use crate::enrich::{OpenLibraryEnricher, WikidataEnricher, normalize_title_key};
+
+/// Process books in bounded chunks so peak RAM stays flat (~1–2 GB) even at 78,000+ books.
+const CHUNK_SIZE: usize = 250;
 
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
@@ -24,6 +29,9 @@ pub struct BuildConfig {
     pub wikidata_path: Option<PathBuf>,
     pub openlibrary_path: Option<PathBuf>,
     pub max_records: Option<usize>,
+    /// Skip full decompression check of every zstd blob during post-build verify
+    /// (individual blobs are still SHA-256 verified on write and on read).
+    pub fast_verify: bool,
 }
 
 impl BuildConfig {
@@ -35,6 +43,7 @@ impl BuildConfig {
             wikidata_path: None,
             openlibrary_path: None,
             max_records: None,
+            fast_verify: false,
         }
     }
 }
@@ -54,8 +63,39 @@ struct PreparedRecord {
     extracted: ExtractedText,
 }
 
+/// Lightweight per-Work state tracked across chunks so multiple manifestations of the same
+/// Work merge cleanly and select the highest-scoring canonical complete edition.
+#[derive(Debug, Clone)]
+struct CanonicalWorkTracker {
+    best_manifestation_id: String,
+    best_title: String,
+    best_quality_rank: i32,
+    best_score: (bool, i32, i64, i64),
+    total_downloads: i64,
+}
+
+/// Detect single-volume or split-part titles (e.g. `Volume 1`, `Vol. II`, `Part 2`, `Tome 1`)
+/// so complete editions always outrank partial volumes as a Work's canonical manifestation.
+pub fn is_partial_volume_title(title: &str) -> bool {
+    static PARTIAL_RE: OnceLock<Regex> = OnceLock::new();
+    let re = PARTIAL_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(vol(ume)?\.?\s*([ivxlcdm]+|\d+)|part\s+([ivxlcdm]+|\d+)|tome\s+([ivxlcdm]+|\d+)|band\s+\d+)\b",
+        )
+        .expect("valid partial volume regex")
+    });
+    let lower = title.to_ascii_lowercase();
+    if lower.contains("complete")
+        || lower.contains("all volumes")
+        || lower.contains("in one volume")
+    {
+        return false;
+    }
+    re.is_match(title)
+}
+
 /// Build an immutable, self-contained Corpus-DB snapshot directory (`releases/<snapshot_id>/`)
-/// from one or more `(CorpusAdapter, source_dir)` pairs, optionally enriched with Wikidata & Open Library.
+/// using bounded chunked streaming so memory stays flat even across 75,000+ books.
 pub fn build_snapshot(
     sources: &[(&dyn CorpusAdapter, &Path)],
     cfg: &BuildConfig,
@@ -73,11 +113,7 @@ pub fn build_snapshot(
     };
 
     let mut source_names: Vec<String> = Vec::new();
-    let mut skipped_non_pd = 0u64;
-    let mut skipped_no_content = 0u64;
-    let mut skipped_errors = 0u64;
-
-    let mut prepared: Vec<PreparedRecord> = Vec::new();
+    let mut source_records: Vec<(&dyn CorpusAdapter, Vec<crate::adapter::RawRecord>)> = Vec::new();
 
     for &(adapter, source_dir) in sources {
         source_names.push(adapter.source_id().to_string());
@@ -90,66 +126,31 @@ pub fn build_snapshot(
             count = discovered.len(),
             "discovered raw records"
         );
-
-        // Parallel metadata parsing + HTML5/text segmentation via rayon
-        enum Outcome {
-            Ready(Box<PreparedRecord>),
-            NonPd,
-            NoContent,
-            Err(String),
-        }
-
-        let outcomes: Vec<Outcome> = discovered
-            .par_iter()
-            .map(|raw| {
-                let meta = match adapter.parse_metadata(raw) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        return Outcome::Err(format!("{}: metadata error: {e}", raw.record_id));
-                    }
-                };
-                if meta.license.is_none() {
-                    return Outcome::NonPd;
-                }
-                if raw.content_path.is_none() {
-                    return Outcome::NoContent;
-                }
-                let extracted = match adapter.extract_representations(raw) {
-                    Ok(ex) => ex,
-                    Err(e) => {
-                        return Outcome::Err(format!("{}: text extract error: {e}", raw.record_id));
-                    }
-                };
-                Outcome::Ready(Box::new(PreparedRecord { meta, extracted }))
-            })
-            .collect();
-
-        for o in outcomes {
-            match o {
-                Outcome::Ready(rec) => prepared.push(*rec),
-                Outcome::NonPd => skipped_non_pd += 1,
-                Outcome::NoContent => skipped_no_content += 1,
-                Outcome::Err(msg) => {
-                    warn!("{msg}");
-                    skipped_errors += 1;
-                }
-            }
-        }
+        source_records.push((adapter, discovered));
     }
 
-    // Stream Open Library dump filtered strictly to titles present in our prepared works!
+    // Pass 1 (lightweight): if Open Library enrichment is enabled, scan ONLY RDF titles
+    // to build the small `wanted_titles` HashSet (~6 MB for 78k books) before streaming the OL dump.
     let openlibrary = match &cfg.openlibrary_path {
         Some(p) => {
-            let wanted: HashSet<String> = prepared
-                .iter()
-                .map(|r| normalize_title_key(&r.meta.title))
-                .collect();
+            let mut wanted: HashSet<String> = HashSet::new();
+            for (adapter, records) in &source_records {
+                let titles: Vec<String> = records
+                    .par_iter()
+                    .filter_map(|raw| {
+                        let meta = adapter.parse_metadata(raw).ok()?;
+                        meta.license.as_ref()?;
+                        Some(normalize_title_key(&meta.title))
+                    })
+                    .collect();
+                wanted.extend(titles);
+            }
             Some(OpenLibraryEnricher::from_works_dump(p, Some(&wanted))?)
         }
         None => None,
     };
 
-    let blobs = BlobStore::new(cfg.output_dir.join("blobs"));
+    let blobs = BlobStore::with_level(cfg.output_dir.join("blobs"), 5);
     let sqlite_path = cfg.output_dir.join("index.sqlite");
     let sqlite = SqliteIndex::create(&sqlite_path)?;
     let built_at = Utc::now();
@@ -157,185 +158,293 @@ pub fn build_snapshot(
     sqlite.set_meta("built_at", &built_at.to_rfc3339())?;
     sqlite.set_meta("schema_version", &SCHEMA_VERSION.to_string())?;
 
-    let mut all_quads: Vec<Quad> = Vec::new();
-    let mut blob_shas: HashSet<String> = HashSet::new();
-    let mut work_ids: HashSet<String> = HashSet::new();
-    let mut manifestation_count = 0u64;
+    let rdf_dir = cfg.output_dir.join("oxigraph");
+    let rdf = RdfStore::open_read_write(&rdf_dir)?;
+
+    let mut skipped_non_pd = 0u64;
+    let mut skipped_no_content = 0u64;
+    let mut skipped_errors = 0u64;
     let mut enriched_wikidata = 0u64;
     let mut enriched_openlibrary = 0u64;
+    let mut manifestation_count = 0u64;
+    let mut blob_shas: HashSet<String> = HashSet::new();
+    let mut work_trackers: HashMap<String, CanonicalWorkTracker> = HashMap::new();
 
-    for rec in prepared {
-        let Some(license) = rec.meta.license else {
-            continue;
-        };
+    enum Outcome {
+        Ready(Box<PreparedRecord>),
+        NonPd,
+        NoContent,
+        Err(String),
+    }
 
-        // Store content-addressed zstd blobs
-        let raw_ref = blobs.put_bytes(&rec.extracted.raw_bytes)?;
-        let clean_html_ref = blobs.put_str(&rec.extracted.clean_html)?;
-        let plain_text_ref = blobs.put_str(&rec.extracted.plain_text)?;
-        let segs_json = serde_json::to_string(&rec.extracted.segments)?;
-        let segs_ref = blobs.put_str(&segs_json)?;
-        let tei_sha = match &rec.extracted.tei_xml {
-            Some(tei) => {
-                let r = blobs.put_str(tei)?;
-                blob_shas.insert(r.sha256.clone());
-                Some(r.sha256)
+    // Pass 2: Stream in bounded chunks of `CHUNK_SIZE` books to keep peak RAM flat.
+    for (adapter, records) in &source_records {
+        let total = records.len();
+        for (chunk_idx, chunk) in records.chunks(CHUNK_SIZE).enumerate() {
+            let outcomes: Vec<Outcome> = chunk
+                .par_iter()
+                .map(|raw| {
+                    let meta = match adapter.parse_metadata(raw) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            return Outcome::Err(format!("{}: metadata error: {e}", raw.record_id));
+                        }
+                    };
+                    if meta.license.is_none() {
+                        return Outcome::NonPd;
+                    }
+                    if raw.content_path.is_none() {
+                        return Outcome::NoContent;
+                    }
+                    let extracted = match adapter.extract_representations(raw) {
+                        Ok(ex) => ex,
+                        Err(e) => {
+                            return Outcome::Err(format!(
+                                "{}: text extract error: {e}",
+                                raw.record_id
+                            ));
+                        }
+                    };
+                    Outcome::Ready(Box::new(PreparedRecord { meta, extracted }))
+                })
+                .collect();
+
+            let mut chunk_quads: Vec<Quad> = Vec::new();
+
+            for outcome in outcomes {
+                let rec = match outcome {
+                    Outcome::Ready(r) => *r,
+                    Outcome::NonPd => {
+                        skipped_non_pd += 1;
+                        continue;
+                    }
+                    Outcome::NoContent => {
+                        skipped_no_content += 1;
+                        continue;
+                    }
+                    Outcome::Err(msg) => {
+                        warn!("{msg}");
+                        skipped_errors += 1;
+                        continue;
+                    }
+                };
+
+                let Some(license) = rec.meta.license else {
+                    continue;
+                };
+
+                // Write content-addressed zstd blobs immediately
+                let raw_ref = blobs.put_bytes(&rec.extracted.raw_bytes)?;
+                let clean_html_ref = blobs.put_str(&rec.extracted.clean_html)?;
+                let plain_text_ref = blobs.put_str(&rec.extracted.plain_text)?;
+                let segs_json = serde_json::to_string(&rec.extracted.segments)?;
+                let segs_ref = blobs.put_str(&segs_json)?;
+                let tei_sha = match &rec.extracted.tei_xml {
+                    Some(tei) => {
+                        let r = blobs.put_str(tei)?;
+                        blob_shas.insert(r.sha256.clone());
+                        Some(r.sha256)
+                    }
+                    None => None,
+                };
+
+                blob_shas.insert(raw_ref.sha256.clone());
+                blob_shas.insert(clean_html_ref.sha256.clone());
+                blob_shas.insert(plain_text_ref.sha256.clone());
+                blob_shas.insert(segs_ref.sha256.clone());
+
+                let manifestation_id = format!(
+                    "{}:{}",
+                    short_source_prefix(&rec.meta.source_id),
+                    rec.meta.source_record_id
+                );
+
+                let work_id = if let Some(ref wd) = wikidata
+                    && rec.meta.source_id == "gutenberg"
+                    && let Some(wd_rec) = wd.lookup_pg(&rec.meta.source_record_id)
+                {
+                    format!("wd:{}", wd_rec.work_qid)
+                } else {
+                    format!("w:{manifestation_id}")
+                };
+
+                // Canonical edition score: complete > partial volume, higher quality > lower, more words > fewer, more downloads > fewer.
+                let is_complete = !is_partial_volume_title(&rec.meta.title);
+                let quality_rank = rec.extracted.quality_tier.rank();
+                let cand_score = (
+                    is_complete,
+                    quality_rank,
+                    rec.extracted.word_count,
+                    rec.meta.downloads,
+                );
+
+                let tracker = work_trackers
+                    .entry(work_id.clone())
+                    .and_modify(|t| {
+                        t.total_downloads += rec.meta.downloads;
+                        if cand_score > t.best_score {
+                            t.best_score = cand_score;
+                            t.best_manifestation_id = manifestation_id.clone();
+                            t.best_title = rec.meta.title.clone();
+                            t.best_quality_rank = quality_rank;
+                        }
+                    })
+                    .or_insert_with(|| CanonicalWorkTracker {
+                        best_manifestation_id: manifestation_id.clone(),
+                        best_title: rec.meta.title.clone(),
+                        best_quality_rank: quality_rank,
+                        best_score: cand_score,
+                        total_downloads: rec.meta.downloads,
+                    });
+
+                let mut work = Work {
+                    work_id: work_id.clone(),
+                    title: tracker.best_title.clone(),
+                    sort_title: normalize_sort_title(&tracker.best_title),
+                    original_pub_year: rec.meta.original_pub_year,
+                    wikidata_qid: rec.meta.wikidata_qid.clone(),
+                    openlibrary_key: rec.meta.openlibrary_key.clone(),
+                    viaf_id: None,
+                    primary_language: Some(rec.meta.language.clone()),
+                    description: rec.meta.description.clone(),
+                    best_manifestation_id: Some(tracker.best_manifestation_id.clone()),
+                    best_quality_rank: tracker.best_quality_rank,
+                    total_downloads: tracker.total_downloads,
+                    agents: rec
+                        .meta
+                        .agents
+                        .into_iter()
+                        .map(|(agent, role)| WorkAgent { agent, role })
+                        .collect(),
+                    subjects: rec.meta.subjects,
+                };
+
+                // Apply offline enrichers
+                if let Some(ref wd) = wikidata
+                    && rec.meta.source_id == "gutenberg"
+                {
+                    let wd_quads = wd.enrich_work(&rec.meta.source_record_id, &mut work);
+                    if !wd_quads.is_empty() {
+                        enriched_wikidata += 1;
+                        chunk_quads.extend(wd_quads);
+                    }
+                }
+                if let Some(ref ol) = openlibrary {
+                    let ol_quads = ol.enrich_work(&mut work);
+                    if !ol_quads.is_empty() {
+                        enriched_openlibrary += 1;
+                        chunk_quads.extend(ol_quads);
+                    }
+                }
+
+                let expression_id = format!("e:{}:{}", work.work_id, rec.meta.language);
+                let expression = Expression {
+                    expression_id: expression_id.clone(),
+                    work_id: work.work_id.clone(),
+                    language: rec.meta.language.clone(),
+                    translator: None,
+                    spelling_variant: None,
+                };
+
+                let manifestation = Manifestation {
+                    manifestation_id: manifestation_id.clone(),
+                    expression_id,
+                    work_id: work.work_id.clone(),
+                    source_id: rec.meta.source_id,
+                    source_record_id: rec.meta.source_record_id,
+                    source_url: rec.meta.source_url,
+                    title: rec.meta.title,
+                    language: rec.meta.language,
+                    license_spdx: license.spdx_id,
+                    license_category: license.category,
+                    us_public_domain: license.us_public_domain,
+                    rights_statement: license.rights_statement,
+                    markup_format: rec.extracted.markup_format,
+                    quality_tier: rec.extracted.quality_tier,
+                    quality_rank,
+                    word_count: rec.extracted.word_count,
+                    char_count: rec.extracted.char_count,
+                    chapter_count: rec.extracted.chapter_count,
+                    has_verse: rec.extracted.has_verse,
+                    has_drama: rec.extracted.has_drama,
+                    has_paratext: rec.extracted.has_paratext,
+                    minhash_hex: Some(rec.extracted.minhash_hex),
+                    issued_date: rec.meta.issued_date,
+                    downloads: rec.meta.downloads,
+                    blobs: ManifestationBlobs {
+                        raw_sha256: Some(raw_ref.sha256),
+                        clean_html_sha256: Some(clean_html_ref.sha256),
+                        plain_text_sha256: Some(plain_text_ref.sha256),
+                        segments_sha256: Some(segs_ref.sha256),
+                        tei_sha256: tei_sha,
+                    },
+                };
+
+                manifestation_count += 1;
+
+                sqlite.insert_work(&work)?;
+                sqlite.insert_expression(&expression)?;
+                sqlite.insert_manifestation(&manifestation)?;
+
+                let toc: Vec<SegmentSummary> = rec
+                    .extracted
+                    .segments
+                    .iter()
+                    .map(Segment::summary)
+                    .collect();
+                sqlite.insert_segments_toc(&manifestation.manifestation_id, &toc)?;
+
+                let authors_str = work
+                    .agents
+                    .iter()
+                    .map(|a| a.agent.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let subjects_str = work
+                    .subjects
+                    .iter()
+                    .map(|s| s.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                sqlite.insert_fts_document(
+                    &manifestation.manifestation_id,
+                    &work.work_id,
+                    &work.title,
+                    &authors_str,
+                    &subjects_str,
+                    &rec.extracted.plain_text,
+                )?;
+
+                chunk_quads.extend(rec.meta.raw_quads);
+                let canonical = work_to_canonical_quads(
+                    &work,
+                    std::slice::from_ref(&expression),
+                    std::slice::from_ref(&manifestation),
+                )?;
+                chunk_quads.extend(canonical);
             }
-            None => None,
-        };
 
-        blob_shas.insert(raw_ref.sha256.clone());
-        blob_shas.insert(clean_html_ref.sha256.clone());
-        blob_shas.insert(plain_text_ref.sha256.clone());
-        blob_shas.insert(segs_ref.sha256.clone());
-
-        let manifestation_id = format!(
-            "{}:{}",
-            short_source_prefix(&rec.meta.source_id),
-            rec.meta.source_record_id
-        );
-
-        let initial_work_id = if let Some(ref wd) = wikidata {
-            if let Some(wd_rec) = wd.lookup_pg(&rec.meta.source_record_id) {
-                format!("wd:{}", wd_rec.work_qid)
-            } else {
-                format!("w:{manifestation_id}")
+            // Flush chunk quads to Oxigraph and immediately free chunk memory
+            if !chunk_quads.is_empty() {
+                rdf.bulk_load_quads(chunk_quads)?;
             }
-        } else {
-            format!("w:{manifestation_id}")
-        };
 
-        let mut work = Work {
-            work_id: initial_work_id.clone(),
-            title: rec.meta.title.clone(),
-            sort_title: normalize_sort_title(&rec.meta.title),
-            original_pub_year: rec.meta.original_pub_year,
-            wikidata_qid: rec.meta.wikidata_qid.clone(),
-            openlibrary_key: rec.meta.openlibrary_key.clone(),
-            viaf_id: None,
-            primary_language: Some(rec.meta.language.clone()),
-            description: rec.meta.description.clone(),
-            best_manifestation_id: Some(manifestation_id.clone()),
-            best_quality_rank: rec.extracted.quality_tier.rank(),
-            total_downloads: rec.meta.downloads,
-            agents: rec
-                .meta
-                .agents
-                .into_iter()
-                .map(|(agent, role)| WorkAgent { agent, role })
-                .collect(),
-            subjects: rec.meta.subjects,
-        };
-
-        // Apply offline enrichers
-        if let Some(ref wd) = wikidata
-            && rec.meta.source_id == "gutenberg"
-        {
-            let wd_quads = wd.enrich_work(&rec.meta.source_record_id, &mut work);
-            if !wd_quads.is_empty() {
-                enriched_wikidata += 1;
-                all_quads.extend(wd_quads);
+            let processed = ((chunk_idx + 1) * CHUNK_SIZE).min(total);
+            if processed == total || processed % 1000 == 0 {
+                info!(
+                    source = adapter.source_id(),
+                    processed,
+                    total,
+                    manifestations = manifestation_count,
+                    works = work_trackers.len(),
+                    "streaming build progress"
+                );
             }
         }
-        if let Some(ref ol) = openlibrary {
-            let ol_quads = ol.enrich_work(&mut work);
-            if !ol_quads.is_empty() {
-                enriched_openlibrary += 1;
-                all_quads.extend(ol_quads);
-            }
-        }
-
-        let expression_id = format!("e:{}:{}", work.work_id, rec.meta.language);
-        let expression = Expression {
-            expression_id: expression_id.clone(),
-            work_id: work.work_id.clone(),
-            language: rec.meta.language.clone(),
-            translator: None,
-            spelling_variant: None,
-        };
-
-        let manifestation = Manifestation {
-            manifestation_id: manifestation_id.clone(),
-            expression_id,
-            work_id: work.work_id.clone(),
-            source_id: rec.meta.source_id,
-            source_record_id: rec.meta.source_record_id,
-            source_url: rec.meta.source_url,
-            title: rec.meta.title,
-            language: rec.meta.language,
-            license_spdx: license.spdx_id,
-            license_category: license.category,
-            us_public_domain: license.us_public_domain,
-            rights_statement: license.rights_statement,
-            markup_format: rec.extracted.markup_format,
-            quality_tier: rec.extracted.quality_tier,
-            quality_rank: rec.extracted.quality_tier.rank(),
-            word_count: rec.extracted.word_count,
-            char_count: rec.extracted.char_count,
-            chapter_count: rec.extracted.chapter_count,
-            has_verse: rec.extracted.has_verse,
-            has_drama: rec.extracted.has_drama,
-            has_paratext: rec.extracted.has_paratext,
-            minhash_hex: Some(rec.extracted.minhash_hex),
-            issued_date: rec.meta.issued_date,
-            downloads: rec.meta.downloads,
-            blobs: ManifestationBlobs {
-                raw_sha256: Some(raw_ref.sha256),
-                clean_html_sha256: Some(clean_html_ref.sha256),
-                plain_text_sha256: Some(plain_text_ref.sha256),
-                segments_sha256: Some(segs_ref.sha256),
-                tei_sha256: tei_sha,
-            },
-        };
-
-        // Persist to SQLite
-        work_ids.insert(work.work_id.clone());
-        manifestation_count += 1;
-
-        sqlite.insert_work(&work)?;
-        sqlite.insert_expression(&expression)?;
-        sqlite.insert_manifestation(&manifestation)?;
-
-        let toc: Vec<SegmentSummary> = rec
-            .extracted
-            .segments
-            .iter()
-            .map(Segment::summary)
-            .collect();
-        sqlite.insert_segments_toc(&manifestation.manifestation_id, &toc)?;
-
-        let authors_str = work
-            .agents
-            .iter()
-            .map(|a| a.agent.name.as_str())
-            .collect::<Vec<_>>()
-            .join("; ");
-        let subjects_str = work
-            .subjects
-            .iter()
-            .map(|s| s.value.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        sqlite.insert_fts_document(
-            &manifestation.manifestation_id,
-            &work.work_id,
-            &work.title,
-            &authors_str,
-            &subjects_str,
-            &rec.extracted.plain_text,
-        )?;
-
-        // Collect source RDF quads + canonical WEMI quads
-        all_quads.extend(rec.meta.raw_quads);
-        let canonical = work_to_canonical_quads(
-            &work,
-            std::slice::from_ref(&expression),
-            std::slice::from_ref(&manifestation),
-        )?;
-        all_quads.extend(canonical);
     }
 
     // Finalize SQLite & export Parquet
+    info!("finalizing SQLite FTS5 index and exporting Parquet snapshots...");
     sqlite.finalize()?;
     let exports_dir = cfg.output_dir.join("exports");
     fs::create_dir_all(&exports_dir)?;
@@ -343,10 +452,8 @@ pub fn build_snapshot(
     export_manifestations_parquet(&sqlite, &exports_dir.join("manifestations.parquet"))?;
     drop(sqlite);
 
-    // Bulk-load Oxigraph RocksDB store & export N-Quads
-    let rdf_dir = cfg.output_dir.join("oxigraph");
-    let rdf = RdfStore::open_read_write(&rdf_dir)?;
-    rdf.bulk_load_quads(all_quads)?;
+    // Export N-Quads from Oxigraph
+    info!("exporting Oxigraph RDF dataset to graph.nq.zst...");
     let triple_count = rdf.export_nquads_zst(&exports_dir.join("graph.nq.zst"))?;
     drop(rdf);
 
@@ -366,7 +473,7 @@ pub fn build_snapshot(
         built_at,
         schema_version: SCHEMA_VERSION,
         sources: source_names,
-        work_count: work_ids.len() as u64,
+        work_count: work_trackers.len() as u64,
         manifestation_count,
         triple_count,
         blob_count: blob_shas.len() as u64,
@@ -378,8 +485,12 @@ pub fn build_snapshot(
         serde_json::to_string_pretty(&manifest)?,
     )?;
 
-    // Self-verify the finished snapshot before declaring success!
-    Snapshot::verify(&cfg.output_dir).context("post-build snapshot verification failed")?;
+    if !cfg.fast_verify {
+        Snapshot::verify(&cfg.output_dir).context("post-build snapshot verification failed")?;
+    } else {
+        // Still verify read-only open of SQLite + Oxigraph + manifest files
+        let _ = Snapshot::open(&cfg.output_dir)?;
+    }
 
     info!(
         snapshot_id = %manifest.snapshot_id,

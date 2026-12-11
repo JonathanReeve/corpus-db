@@ -55,6 +55,9 @@ enum Cmd {
         /// Optional cap on number of records (useful for benchmarking subsets)
         #[arg(long)]
         max_records: Option<usize>,
+        /// Skip re-decompressing every zstd blob at the end of build (still verifies DBs & exports)
+        #[arg(long, default_value_t = false)]
+        fast_verify: bool,
     },
 
     /// Verify checksums, zstd blobs, SQLite index, and Oxigraph store of a snapshot
@@ -226,6 +229,7 @@ async fn main() -> Result<()> {
             wikidata,
             openlibrary,
             max_records,
+            fast_verify,
         } => {
             let mut cfg = BuildConfig::new(&output_dir);
             if let Some(id) = snapshot_id {
@@ -234,6 +238,7 @@ async fn main() -> Result<()> {
             cfg.wikidata_path = wikidata;
             cfg.openlibrary_path = openlibrary;
             cfg.max_records = max_records;
+            cfg.fast_verify = fast_verify;
 
             let adapter = GutenbergAdapter;
             let report = build_snapshot(&[(&adapter, &source_dir)], &cfg)?;

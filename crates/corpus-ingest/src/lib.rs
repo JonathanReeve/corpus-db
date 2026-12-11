@@ -10,7 +10,7 @@ pub mod mirror;
 pub mod segmenter;
 
 pub use adapter::{CorpusAdapter, ExtractedText, RawContentKind, RawRecord, SourceMetadata};
-pub use builder::{BuildConfig, BuildReport, build_snapshot};
+pub use builder::{BuildConfig, BuildReport, build_snapshot, is_partial_volume_title};
 pub use enrich::{OpenLibraryEnricher, WikidataEnricher, WikidataRecord};
 pub use gutenberg::GutenbergAdapter;
 pub use minhash::{compute_minhash_hex, estimate_jaccard_hex};
@@ -171,5 +171,14 @@ mod tests {
         let mh3 = compute_minhash_hex(&holmes_text);
         assert_eq!(estimate_jaccard_hex(&mh1, &mh2), Some(1.0));
         assert!(estimate_jaccard_hex(&mh1, &mh3).unwrap() < 0.2);
+
+        // 10. Partial-volume detection favors complete editions over split volumes
+        assert!(is_partial_volume_title("Pride and Prejudice, Volume 1"));
+        assert!(is_partial_volume_title("Les Misérables, Vol. II"));
+        assert!(is_partial_volume_title("Ethics — Part 1"));
+        assert!(!is_partial_volume_title("Pride and Prejudice"));
+        assert!(!is_partial_volume_title(
+            "Les Misérables, Complete (Volumes 1-5)"
+        ));
     }
 }

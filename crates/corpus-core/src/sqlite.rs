@@ -97,11 +97,23 @@ impl SqliteIndex {
         let mut conn = self.pool.get()?;
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT OR REPLACE INTO works (
+            "INSERT INTO works (
                 work_id, title, sort_title, original_pub_year, wikidata_qid,
                 openlibrary_key, viaf_id, primary_language, description,
                 best_manifestation_id, best_quality_rank, total_downloads
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            ON CONFLICT(work_id) DO UPDATE SET
+                title = excluded.title,
+                sort_title = excluded.sort_title,
+                original_pub_year = COALESCE(works.original_pub_year, excluded.original_pub_year),
+                wikidata_qid = COALESCE(works.wikidata_qid, excluded.wikidata_qid),
+                openlibrary_key = COALESCE(works.openlibrary_key, excluded.openlibrary_key),
+                viaf_id = COALESCE(works.viaf_id, excluded.viaf_id),
+                primary_language = COALESCE(works.primary_language, excluded.primary_language),
+                description = COALESCE(works.description, excluded.description),
+                best_manifestation_id = excluded.best_manifestation_id,
+                best_quality_rank = excluded.best_quality_rank,
+                total_downloads = excluded.total_downloads",
             params![
                 work.work_id,
                 work.title,
@@ -609,16 +621,24 @@ impl SqliteIndex {
         let mut hits = Vec::new();
 
         if let Some(lang) = lang.map(str::trim).filter(|s| !s.is_empty()) {
+            // Two-phase FTS5 ranking: rank top-K rowids first, then compute snippet() ONLY on returned rows.
             let mut stmt = conn.prepare(
-                "SELECT f.manifestation_id, f.work_id, f.title, f.authors,
+                "SELECT texts_fts.manifestation_id, texts_fts.work_id, texts_fts.title, texts_fts.authors,
                         m.language, m.quality_tier, m.license_spdx,
-                        bm25(texts_fts, 2.0, 1.5, 1.0, 1.0) AS score,
+                        r.score,
                         snippet(texts_fts, 5, '<mark>', '</mark>', '…', 20) AS snip
-                 FROM texts_fts f
-                 JOIN manifestations m ON m.manifestation_id = f.manifestation_id
-                 WHERE texts_fts MATCH ?1 AND LOWER(m.language) = LOWER(?2)
-                 ORDER BY score ASC
-                 LIMIT ?3 OFFSET ?4",
+                 FROM (
+                     SELECT f.rowid AS rid, bm25(texts_fts, 2.0, 1.5, 1.0, 1.0) AS score
+                     FROM texts_fts f
+                     JOIN manifestations m ON m.manifestation_id = f.manifestation_id
+                     WHERE texts_fts MATCH ?1 AND LOWER(m.language) = LOWER(?2)
+                     ORDER BY score ASC
+                     LIMIT ?3 OFFSET ?4
+                 ) r
+                 JOIN texts_fts ON texts_fts.rowid = r.rid
+                 JOIN manifestations m ON m.manifestation_id = texts_fts.manifestation_id
+                 WHERE texts_fts MATCH ?1
+                 ORDER BY r.score ASC",
             )?;
             let rows =
                 stmt.query_map(params![fts_query, lang, limit, offset], row_to_search_hit)?;
@@ -627,15 +647,21 @@ impl SqliteIndex {
             }
         } else {
             let mut stmt = conn.prepare(
-                "SELECT f.manifestation_id, f.work_id, f.title, f.authors,
+                "SELECT texts_fts.manifestation_id, texts_fts.work_id, texts_fts.title, texts_fts.authors,
                         m.language, m.quality_tier, m.license_spdx,
-                        bm25(texts_fts, 2.0, 1.5, 1.0, 1.0) AS score,
+                        r.score,
                         snippet(texts_fts, 5, '<mark>', '</mark>', '…', 20) AS snip
-                 FROM texts_fts f
-                 JOIN manifestations m ON m.manifestation_id = f.manifestation_id
+                 FROM (
+                     SELECT rowid AS rid, bm25(texts_fts, 2.0, 1.5, 1.0, 1.0) AS score
+                     FROM texts_fts
+                     WHERE texts_fts MATCH ?1
+                     ORDER BY score ASC
+                     LIMIT ?2 OFFSET ?3
+                 ) r
+                 JOIN texts_fts ON texts_fts.rowid = r.rid
+                 JOIN manifestations m ON m.manifestation_id = texts_fts.manifestation_id
                  WHERE texts_fts MATCH ?1
-                 ORDER BY score ASC
-                 LIMIT ?2 OFFSET ?3",
+                 ORDER BY r.score ASC",
             )?;
             let rows = stmt.query_map(params![fts_query, limit, offset], row_to_search_hit)?;
             for r in rows {

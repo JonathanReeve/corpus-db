@@ -151,6 +151,7 @@ pub fn work_to_canonical_quads(
     let p_lcsh = iri(&format!("{}lcsh", ns::CDB))?;
     let p_has_expr = iri(&format!("{}hasExpression", ns::CDB))?;
     let p_has_manif = iri(&format!("{}hasManifestation", ns::CDB))?;
+    let p_canon_manif = iri(&format!("{}canonicalManifestation", ns::CDB))?;
     let p_quality = iri(&format!("{}qualityTier", ns::CDB))?;
     let p_source = iri(&format!("{}source", ns::CDB))?;
     let p_words = iri(&format!("{}wordCount", ns::CDB))?;
@@ -219,6 +220,20 @@ pub fn work_to_canonical_quads(
             work_subj.clone(),
             p_lang.clone(),
             Term::Literal(Literal::new_simple_literal(lang)),
+            g.clone(),
+        ));
+    }
+
+    if let Some(best_id) = &work.best_manifestation_id {
+        let best_node = iri(&format!(
+            "{}manifestation/{}",
+            ns::CDB_RES,
+            safe_segment(best_id)
+        ))?;
+        quads.push(Quad::new(
+            work_subj.clone(),
+            p_canon_manif,
+            Term::NamedNode(best_node),
             g.clone(),
         ));
     }

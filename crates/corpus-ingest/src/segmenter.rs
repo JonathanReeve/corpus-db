@@ -215,7 +215,7 @@ fn finalize_extracted(
             sec.kind.as_str(),
             sec.html
         );
-        html_parts.push(sec_html.clone());
+        html_parts.push(sec_html);
         plain_parts.push(trimmed_text.clone());
 
         segments.push(Segment {
@@ -227,7 +227,7 @@ fn finalize_extracted(
             char_offset: offset,
             char_len,
             text: trimmed_text,
-            html: Some(sec_html),
+            html: None,
             page_numbers: sec.page_numbers,
         });
 
