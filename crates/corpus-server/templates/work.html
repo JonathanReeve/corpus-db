@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+
+{% block title %}{{ detail.work.title }} — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<p><a href="/browse">&larr; Back to Subcorpus Builder</a></p>
+
+<section class="hero">
+  <h1>{{ detail.work.title }}</h1>
+  <p class="lead">
+    {% for wa in detail.work.agents %}
+      <strong>{{ wa.agent.name }}</strong> ({{ wa.role }}){% if !loop.last %}; {% endif %}
+    {% endfor %}
+    {% match detail.work.original_pub_year %}
+      {% when Some with (y) %} &middot; First published {{ y }}{% when None %}
+    {% endmatch %}
+  </p>
+  <div class="mt-1">
+    <span class="badge">Work ID: {{ detail.work.work_id }}</span>
+    {% match detail.work.primary_language %}
+      {% when Some with (l) %}<span class="badge">Language: {{ l }}</span>{% when None %}
+    {% endmatch %}
+    {% match detail.work.wikidata_qid %}
+      {% when Some with (q) %}<span class="badge badge-ok">Wikidata: {{ q }}</span>{% when None %}
+    {% endmatch %}
+    {% match detail.work.openlibrary_key %}
+      {% when Some with (k) %}<span class="badge badge-ok">Open Library: {{ k }}</span>{% when None %}
+    {% endmatch %}
+  </div>
+</section>
+
+<div class="grid-2">
+  <div class="card">
+    <h2>Bibliographic Provenance &amp; Subjects</h2>
+    <table>
+      <tbody>
+        <tr><th>JSON-LD</th><td><a href="/api/v1/works/{{ detail.work.work_id }}"><code>/api/v1/works/{{ detail.work.work_id }}</code></a></td></tr>
+        {% for wa in detail.work.agents %}
+        <tr>
+          <th>Author Metadata</th>
+          <td>
+            {{ wa.agent.name }}
+            {% match wa.agent.birth_year %}{% when Some with (b) %} ({{ b }}–{% match wa.agent.death_year %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}){% when None %}{% endmatch %}
+            {% match wa.agent.nationality %}{% when Some with (n) %} &middot; {{ n }}{% when None %}{% endmatch %}
+            {% match wa.agent.gender %}{% when Some with (g) %} &middot; {{ g }}{% when None %}{% endmatch %}
+          </td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <th>Subjects, Genres &amp; Settings</th>
+          <td>
+            {% for s in detail.work.subjects %}
+              <span class="badge">{{ s.scheme }}: {{ s.value }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Available Manifestations ({{ detail.manifestations.len() }})</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Source</th>
+          <th>Quality</th>
+          <th>License</th>
+          <th>Words / Chapters</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in detail.manifestations %}
+        <tr>
+          <td><code>{{ m.manifestation_id }}</code></td>
+          <td>{{ m.source_id }}</td>
+          <td><span class="badge badge-ok">{{ m.quality_tier.as_str() }}</span></td>
+          <td><span class="badge">{{ m.license_spdx }}</span></td>
+          <td>{{ m.word_count }} words &middot; {{ m.chapter_count }} chapters</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if !toc.is_empty() %}
+<div class="card mt-2">
+  <h2>Structural Table of Contents (<code>{{ primary_manifestation_id }}</code>)</h2>
+  <p class="muted">Paratext (<code>frontmatter</code> / <code>backmatter</code>) is cleanly separated from <code>bodymatter</code> chapters. Full text and chapter JSON are available via API key.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Division</th>
+        <th>Kind</th>
+        <th>Title</th>
+        <th>Words</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for seg in toc %}
+      <tr>
+        <td>{{ seg.segment_idx }}</td>
+        <td><span class="badge {% if seg.division.as_str() == "bodymatter" %}badge-ok{% else %}badge-warn{% endif %}">{{ seg.division.as_str() }}</span></td>
+        <td>{{ seg.kind.as_str() }}</td>
+        <td>
+          {% match seg.title %}
+            {% when Some with (t) %}{{ t }}
+            {% when None %}<span class="muted">(Untitled segment)</span>
+          {% endmatch %}
+        </td>
+        <td>{{ seg.word_count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

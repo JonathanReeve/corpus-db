@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block title %}Researcher Account &amp; API Keys — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<h1>Researcher Account &amp; API Keys</h1>
+
+{% match user %}
+{% when None %}
+<div class="card mt-1">
+  <h2>Sign In for Free Academic &amp; Research Access</h2>
+  <p class="lead">
+    Authenticate with your <strong>ORCID iD</strong> or <strong>GitHub account</strong> to obtain a free API key for
+    full-text downloads, chapter-level JSON, bulk Parquet/N-Quads snapshots, and sandboxed SPARQL queries.
+  </p>
+  <div class="flex-row mt-1">
+    <a class="btn" href="/auth/login/orcid">Sign in with ORCID</a>
+    <a class="btn btn-secondary" href="/auth/login/github">Sign in with GitHub</a>
+  </div>
+</div>
+
+{% when Some with (u) %}
+<div class="grid-2 mt-1">
+  <div class="card">
+    <h2>Profile</h2>
+    <p>
+      <strong>{{ u.display_name }}</strong><br/>
+      Provider: <code>{{ u.provider }}</code> (<code>{{ u.provider_subject }}</code>)<br/>
+      Rate limit: <code>{{ u.rate_limit_rpm }} req/min</code>
+    </p>
+    <form action="/auth/logout" method="post">
+      <button class="btn btn-secondary" type="submit">Sign Out</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Daily Full-Text Download Budget (UTC)</h2>
+    <p>
+      <strong>{{ usage.fulltext_downloads }} / {{ u.daily_download_limit }}</strong> full-text requests today
+      &middot; {{ usage.sparql_queries }} SPARQL queries &middot; {{ usage.export_downloads }} bulk exports
+    </p>
+    <div class="meter">
+      <div class="meter-fill" style="width: {{ usage_pct }}%;"></div>
+    </div>
+    <p class="muted">Resets daily at 00:00 UTC. Need a higher limit for a workshop or dissertation? Contact the maintainer.</p>
+  </div>
+</div>
+
+{% if u.pledge_accepted_at.is_none() %}
+<div class="card mt-2">
+  <h2>Step 1: Non-LLM Research Use Pledge</h2>
+  <p>
+    Corpus-DB is an independent academic digital humanities infrastructure. By clicking below, you affirm that
+    you will use your API key for scholarly research, teaching, or personal literary analysis, and will
+    <strong>not</strong> use it to scrape bulk full text for commercial or foundational LLM pre-training datasets.
+  </p>
+  <form action="/account/pledge" method="post">
+    <button class="btn" type="submit">I Accept the Research Use Pledge</button>
+  </form>
+</div>
+{% else %}
+<div class="card mt-2">
+  <h2>Create a New API Key</h2>
+  <form id="create-key-form" onsubmit="createKey(event)">
+    <div class="flex-row">
+      <input id="key-label" name="label" placeholder="e.g. Dissertation Python Notebook" style="max-width:340px;"/>
+      <button class="btn" type="submit">Issue API Key</button>
+    </div>
+  </form>
+  <div id="new-key-box" class="mt-1" style="display:none;">
+    <strong>Copy this key now — it will never be displayed again:</strong>
+    <pre id="new-key-val"></pre>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <h2>Your API Keys</h2>
+  {% if keys.is_empty() %}
+    <p class="muted">No API keys created yet.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>Prefix</th>
+          <th>Label</th>
+          <th>Created</th>
+          <th>Last Used</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k in keys %}
+        <tr>
+          <td><code>{{ k.key_prefix }}…</code></td>
+          <td>{{ k.label }}</td>
+          <td>{{ k.created_at }}</td>
+          <td>{% match k.last_used_at %}{% when Some with (t) %}{{ t }}{% when None %}Never{% endmatch %}</td>
+          <td>
+            {% if k.revoked_at.is_some() %}
+              <span class="badge badge-warn">Revoked</span>
+            {% else %}
+              <span class="badge badge-ok">Active</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if k.revoked_at.is_none() %}
+            <form action="/account/keys/{{ k.key_id }}/revoke" method="post">
+              <button class="btn btn-danger" type="submit">Revoke</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</div>
+
+<script>
+async function createKey(e) {
+  e.preventDefault();
+  const label = document.getElementById('key-label').value;
+  const resp = await fetch('/account/keys', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({label})
+  });
+  const data = await resp.json();
+  if (resp.ok) {
+    document.getElementById('new-key-val').textContent = data.api_key;
+    document.getElementById('new-key-box').style.display = 'block';
+  } else {
+    alert(data.error ? data.error.message : 'Failed to create key');
+  }
+}
+</script>
+{% endif %}
+{% endmatch %}
+{% endblock %}

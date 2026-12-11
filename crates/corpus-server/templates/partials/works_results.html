@@ -1,0 +1,86 @@
+<div class="card">
+  <div class="flex-row" style="justify-content: space-between;">
+    <h2 style="margin:0;">Matching Works: {{ total_estimate }}</h2>
+    <span class="muted">Showing {{ works.len() }} of {{ total_estimate }}</span>
+  </div>
+
+  {% if works.is_empty() %}
+    <p class="muted mt-1">No works matched your current filters. Try broadening the year range or clearing a subject filter.</p>
+  {% else %}
+    <table class="mt-1">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Author(s)</th>
+          <th>Year</th>
+          <th>Lang</th>
+          <th>Identifiers &amp; Subjects</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for w in works %}
+        <tr>
+          <td><a href="/works/{{ w.work_id }}"><strong>{{ w.title }}</strong></a></td>
+          <td>
+            {% for wa in w.agents %}
+              {{ wa.agent.name }}{% if !loop.last %}; {% endif %}
+            {% endfor %}
+          </td>
+          <td>
+            {% match w.original_pub_year %}
+              {% when Some with (y) %}{{ y }}
+              {% when None %}<span class="muted">—</span>
+            {% endmatch %}
+          </td>
+          <td>
+            {% match w.primary_language %}
+              {% when Some with (l) %}<span class="badge">{{ l }}</span>
+              {% when None %}—
+            {% endmatch %}
+          </td>
+          <td>
+            {% match w.wikidata_qid %}
+              {% when Some with (q) %}<span class="badge badge-ok">{{ q }}</span>
+              {% when None %}
+            {% endmatch %}
+            {% for s in w.subjects %}
+              {% if s.scheme == "lcc" || s.scheme == "genre" || s.scheme == "setting" %}
+                <span class="badge">{{ s.scheme }}: {{ s.value }}</span>
+              {% endif %}
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</div>
+
+<div class="card mt-2">
+  <h3>Reproducible Download Snippets</h3>
+  <p class="muted">Copy any snippet below to fetch this exact filtered subcorpus programmatically:</p>
+  <div class="grid-2">
+    <div>
+      <label>Python (<code>requests</code>)</label>
+      <pre>import requests
+r = requests.get("{{ api_url }}")
+works = r.json()["items"]
+# Fetch clean text with your API key:
+headers = {"X-API-Key": "YOUR_KEY"}
+for w in works:
+    mid = w["best_manifestation_id"]
+    txt = requests.get(f"{{ base_url }}/api/v1/manifestations/{mid}/text", headers=headers).text</pre>
+    </div>
+    <div>
+      <label>Nushell</label>
+      <pre>http get "{{ api_url }}"
+| get items
+| select work_id title original_pub_year best_manifestation_id</pre>
+      <label class="mt-1">R (<code>httr2</code>)</label>
+      <pre>library(httr2)
+works &lt;- request("{{ api_url }}") |&gt; req_perform() |&gt; resp_body_json()</pre>
+      <label class="mt-1">curl</label>
+      <pre>curl -s "{{ api_url }}" | jq '.items[] | {work_id, title}'</pre>
+    </div>
+  </div>
+</div>

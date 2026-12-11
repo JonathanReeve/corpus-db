@@ -1,0 +1,27 @@
+[package]
+name = "corpus-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "corpus-db"
+path = "src/main.rs"
+
+[dependencies]
+corpus-core.workspace = true
+corpus-ingest.workspace = true
+corpus-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}SPARQL Playground — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<h1>Curated SPARQL 1.1/1.2 Playground</h1>
+<p class="muted">
+  Query the canonical LRM / BIBFRAME WEMI RDF quad store (Oxigraph).
+  Requires a researcher API key (8s timeout, auto-clamped <code>LIMIT &lt;= 5000</code>, <code>SERVICE</code> disabled).
+</p>
+
+<div class="card mt-1">
+  <div class="flex-row mb-1">
+    <strong>Example DH Queries:</strong>
+    <button class="btn btn-secondary" type="button" onclick="loadExample(0)">PR British Literature</button>
+    <button class="btn btn-secondary" type="button" onclick="loadExample(1)">Novels Set in London</button>
+    <button class="btn btn-secondary" type="button" onclick="loadExample(2)">Works by Female Authors</button>
+    <button class="btn btn-secondary" type="button" onclick="loadExample(3)">Named Graph Counts</button>
+  </div>
+
+  <label for="api-key-input">Researcher API Key (<code>X-API-Key</code>)</label>
+  <input id="api-key-input" type="password" placeholder="cdb_live_... (get one free at /account)"/>
+
+  <label for="sparql-query" class="mt-1">SPARQL Query</label>
+  <textarea id="sparql-query" class="code-input">PREFIX cdb: &lt;https://corpus-db.org/ns/v2#&gt;
+PREFIX dcterms: &lt;http://purl.org/dc/terms/&gt;
+PREFIX schema: &lt;https://schema.org/&gt;
+
+SELECT ?title ?author ?year WHERE {
+  GRAPH &lt;urn:corpus:canonical&gt; {
+    ?work a cdb:Work ;
+          dcterms:title ?title ;
+          cdb:lcc "PR" ;
+          dcterms:creator ?agent .
+    ?agent schema:name ?author .
+    OPTIONAL { ?work cdb:originalPubYear ?year . }
+  }
+}
+ORDER BY ?year
+LIMIT 25</textarea>
+
+  <div class="mt-1">
+    <button class="btn" type="button" onclick="runSparql()">Run Query</button>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <h2>Results</h2>
+  <pre id="sparql-output">Click "Run Query" with your API key to execute against /api/v1/sparql.</pre>
+</div>
+
+<script>
+const EXAMPLES = [
+`PREFIX cdb: <https://corpus-db.org/ns/v2#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX schema: <https://schema.org/>
+
+SELECT ?title ?author ?year WHERE {
+  GRAPH <urn:corpus:canonical> {
+    ?work a cdb:Work ;
+          dcterms:title ?title ;
+          cdb:lcc "PR" ;
+          dcterms:creator ?agent .
+    ?agent schema:name ?author .
+    OPTIONAL { ?work cdb:originalPubYear ?year . }
+  }
+}
+ORDER BY ?year
+LIMIT 25`,
+`PREFIX cdb: <https://corpus-db.org/ns/v2#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+
+SELECT ?title ?setting ?year WHERE {
+  GRAPH <urn:corpus:canonical> {
+    ?work a cdb:Work ;
+          dcterms:title ?title ;
+          cdb:narrativeSetting ?setting .
+    FILTER(CONTAINS(LCASE(?setting), "london"))
+    OPTIONAL { ?work cdb:originalPubYear ?year . }
+  }
+}
+LIMIT 25`,
+`PREFIX cdb: <https://corpus-db.org/ns/v2#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX schema: <https://schema.org/>
+
+SELECT ?title ?author ?year WHERE {
+  GRAPH <urn:corpus:canonical> {
+    ?work a cdb:Work ;
+          dcterms:title ?title ;
+          dcterms:creator ?agent .
+    ?agent schema:name ?author ;
+           cdb:gender "female" .
+    OPTIONAL { ?work cdb:originalPubYear ?year . }
+  }
+}
+LIMIT 25`,
+`SELECT ?g (COUNT(*) AS ?triples) WHERE {
+  GRAPH ?g { ?s ?p ?o }
+}
+GROUP BY ?g
+ORDER BY DESC(?triples)`
+];
+
+function loadExample(i) {
+  document.getElementById('sparql-query').value = EXAMPLES[i];
+}
+
+async function runSparql() {
+  const out = document.getElementById('sparql-output');
+  const key = document.getElementById('api-key-input').value.trim();
+  const query = document.getElementById('sparql-query').value;
+  out.textContent = 'Running query...';
+  try {
+    const resp = await fetch('/api/v1/sparql', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/sparql-query',
+        'X-API-Key': key
+      },
+      body: query
+    });
+    const text = await resp.text();
+    try {
+      out.textContent = JSON.stringify(JSON.parse(text), null, 2);
+    } catch (_) {
+      out.textContent = text;
+    }
+  } catch (e) {
+    out.textContent = 'Request failed: ' + e;
+  }
+}
+</script>
+{% endblock %}

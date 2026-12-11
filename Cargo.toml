@@ -1,0 +1,93 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/corpus-core",
+    "crates/corpus-ingest",
+    "crates/corpus-server",
+    "crates/corpus-cli",
+]
+exclude = [
+    "crates/nu_plugin_corpusdb",
+]
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/JonathanReeve/corpus-db"
+authors = ["Jonathan Reeve <jon.reeve@gmail.com>"]
+
+[workspace.dependencies]
+# Internal crates
+corpus-core = { path = "crates/corpus-core" }
+corpus-ingest = { path = "crates/corpus-ingest" }
+corpus-server = { path = "crates/corpus-server" }
+
+# Serialization & Data
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+base64 = "0.22"
+hex = "0.4"
+sha2 = "0.10"
+zstd = "0.13"
+flate2 = "1"
+regex = "1"
+unicode-normalization = "0.1"
+
+# Error handling & Logging
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Storage: RDF / Oxigraph
+oxigraph = { version = "0.4", default-features = false, features = ["rocksdb"] }
+oxrdf = "0.2"
+oxrdfio = "0.1"
+spargebra = "0.3"
+
+# Storage: SQLite + FTS5
+rusqlite = { version = "0.32", features = ["bundled"] }
+r2d2 = "0.8"
+r2d2_sqlite = "0.25"
+
+# Storage: Arrow / Parquet
+arrow = { version = "54", default-features = false, features = ["prettyprint"] }
+parquet = { version = "54", default-features = false, features = ["arrow", "zstd", "snap"] }
+
+# HTML / XML Parsing
+scraper = "0.22"
+html5ever = "0.29"
+markup5ever_rcdom = "0.3"
+quick-xml = "0.37"
+
+# Async & Web Server
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["macros", "query", "json"] }
+axum-extra = { version = "0.10", features = ["cookie", "typed-header"] }
+tower = { version = "0.5", features = ["util", "timeout", "limit"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "compression-gzip", "compression-zstd", "set-header", "limit", "fs"] }
+tower_governor = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+utoipa = { version = "5", features = ["axum_extras", "chrono"] }
+askama = "0.13"
+arc-swap = "1"
+governor = "0.8"
+hmac = "0.12"
+rand = "0.9"
+subtle = "2"
+url = "2"
+urlencoding = "2"
+
+# CLI
+clap = { version = "4", features = ["derive", "env"] }
+walkdir = "2"
+rayon = "1"
+
+# Testing
+tempfile = "3"
+insta = { version = "1", features = ["json"] }
+http-body-util = "0.1"

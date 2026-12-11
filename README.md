@@ -1,62 +1,74 @@
-# Corpus-DB
+# Corpus-DB v2
 
-Corpus-DB is a textual corpus database for the digital humanities. This project aggregates public domain texts, enhances their metadata from sources like Wikipedia, and makes those texts available according to that metadata. This will make it easy to download subcorpora like: 
+Open literary corpus database, offline ETL pipeline, REST + sandboxed SPARQL API, Web UI, and NixOS deployment stack — written in pure Rust and packaged as a Nix Flake.
 
- - Dickens novels
- - Bildungsromane
- - Poetry published in the 1880s
- - Novels set in London
+> **Branch note:** This `v2` branch contains the Rust + Nix Flake rewrite while leaving v1 (`master`, `nixos`) untouched.
 
-Corpus-DB has several components: 
+## Architecture Overview
 
- - Scripts for aggregating metadata, written in Python
- - The database, currently a few SQLite databases
- - A REST API for querying the database, written in Haskell (currently in progress)
- - Analytic experiments, mostly in Python
- 
-Read more about the database [at this introductory blog post](http://jonreeve.com/2017/06/project-gutenberg-the-database/). Scripts used to generate the database are in the [gitenberg-experiments repo](https://github.com/JonathanReeve/gitenberg-experiments). 
+- **`crates/corpus-core`**: Strongly-typed LRM/BIBFRAME WEMI domain model, Oxigraph (RocksDB) RDF quad store, pooled SQLite + FTS5 BM25/KWIC index, content-addressed zstd blob store (`blobs/ab/<sha256>.zst`), Apache Parquet & N-Quads exporters, and SHA-256 snapshot verifier.
+- **`crates/corpus-ingest`**: Pluggable `CorpusAdapter` trait, Project Gutenberg `rsync` mirror runner, PG RDF/XML parser with strict US Public Domain filtering, tiered HTML5/legacy-HTML/plain-text boilerplate stripper & structural segmenter (separating `frontmatter`/`backmatter` paratext from `bodymatter`, preserving verse and print page anchors), 64-hash MinHash shingling, offline Wikidata & Open Library enrichers, and atomic snapshot builder.
+- **`crates/corpus-server`**: Axum `/api/v1/*` REST API with `utoipa` OpenAPI 3.1 + Scalar `/docs`, Schema.org JSON-LD negotiation, sandboxed `/api/v1/sparql` (blocks updates & `SERVICE`, clamps `LIMIT <= 5000`, 8s timeout), ORCID + GitHub OAuth2 with non-LLM research pledge & daily full-text download budgets (`state/auth.sqlite`), zero-downtime `SIGHUP` snapshot reload (`ArcSwap`), and Askama + HTMX Web UI.
+- **`crates/corpus-cli`** (`corpus-db`): Standalone CLI for mirroring, building, verifying, publishing (`rsync` + atomic symlink swap), serving, querying (JSON/NDJSON), and managing API keys.
+- **`crates/nu_plugin_corpusdb`**: Optional Nushell plugin (`nu-plugin 0.117`) providing native structured tables (`corpus works`, `corpus search`, `corpus chapters`).
+- **`nix/`**: Reusable NixOS module (`module.nix`), portable VPS config (`host.nix` with Caddy, Anubis PoW for HTML routes, CrowdSec, `agenix`), `disko.nix`, automated NixOS VM test (`vm-test.nix`), and GitHub Actions CI + `deploy-rs` workflow.
 
-# Contributing
+## Quick Start (Local Development)
 
-I could use some help with this, especially if you know Python or Haskell, have library or bibliography experience, or simply like books. Get in touch in the chat room, or [contact me via email](mailto:jon.reeve@gmail.com). 
+```bash
+# Enter Nix devShell (Rust, cargo-nextest, sqlite, duckdb, nushell, caddy, anubis, crowdsec)
+nix develop
 
-[![Join the chat at https://gitter.im/corpus-db/Lobby](https://badges.gitter.im/corpus-db/Lobby.svg)](https://gitter.im/corpus-db/Lobby?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+# Run formatting, Clippy, and all unit + integration tests (offline fixtures)
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 
-## Hacking
+# Build a local snapshot from the checked-in offline fixtures
+cargo run -p corpus-cli -- build \
+  --source-dir fixtures/pg \
+  --output-dir ./releases/dev-001 \
+  --snapshot-id dev-001 \
+  --wikidata fixtures/enrichment/wikidata_sample.ndjson \
+  --openlibrary fixtures/enrichment/openlibrary_works_sample.tsv.gz
 
-If you want to build the website and API, you can use the Haskell tool `stack`. 
+# Query in Nushell
+cargo run -p corpus-cli -- query --snapshot-dir ./releases/dev-001 --lcc PR | from json | get items
 
-```sh
-stack build
-cd src
-export ENV=dev
-stack runhaskell Main.hs
+# Run the server locally (with dev mock login enabled)
+cargo run -p corpus-cli -- serve \
+  --snapshot-dir ./releases/dev-001 \
+  --auth-db ./state/auth.sqlite \
+  --dev-auth
 ```
 
-If you use ENV=dev, this will set the database path to `/data/dev.db`, which is a 30-row subset of the main database, since the main database is too big (16GB at the moment) to put on GitHub. You can use this dev database for hacking around on. If you need the full database for some reason, let me know.
+## Production Snapshot Workflow
 
-You can also use Nix: 
+```bash
+# 1. Mirror Project Gutenberg HTML5 + RDF + TXT fallback locally
+corpus-db mirror --dest /data/pg-mirror
 
-```sh
-nix-shell
-cd src
-ENV=dev runhaskell Main.hs
+# 2. Build & self-verify an immutable snapshot locally
+corpus-db build \
+  --source-dir /data/pg-mirror \
+  --output-dir /data/releases/2026-12-11T000000Z \
+  --wikidata /data/wikidata-pg.ndjson.gz \
+  --openlibrary /data/ol_dump_works_latest.txt.gz
+
+# 3. Upload, verify remotely, atomically flip `releases/current`, and SIGHUP-reload
+corpus-db publish \
+  --snapshot-dir /data/releases/2026-12-11T000000Z \
+  --host jon@corpus-db.org
 ```
 
-Or build the project with: 
+## NixOS Deployment & Secrets
 
-```sh
-nix-build shell.nix
-ENV=dev result/bin/corpus-db
-```
-
-## Upcoming Changes
-
-I'm rewriting corpus-db from scratch on the `next` branch (see [issues labeled `2.0`](https://github.com/JonathanReeve/corpus-db/issues?q=is%3Aissue+is%3Aopen+label%3A2.0)). This is to make the whole toolchain in Corpus-DB repeatable, in case of data loss, and future-proof, so that it can ingest new texts from Project Gutenberg and other sources as they arrive. Feel free to help out with this! Here's what the next version will do:
-
-1. Parse Project Gutenberg RDF/XML metadata, directly from the source, and put it into a database. 
-2. Mirror PG texts, using an rsync script.
-3. Clean PG texts, and add them to that database. Also add HTML files. 
-4. Write an ORM-level database layer, using Persistent, for more native DB interactions and typesafe queries.
-
-From there, I'll start adding more text sources (British Library documents from Git-Lit, etc.). 
+1. Configure encrypted OAuth & session secrets in `nix/secrets/` using `agenix` (see [`nix/secrets/README.md`](nix/secrets/README.md)).
+2. Run full verification including the NixOS VM test:
+   ```bash
+   nix flake check
+   ```
+3. Deploy with automatic magic rollback via `deploy-rs` (or push to `v2`/`main` to deploy from GitHub Actions):
+   ```bash
+   nix run github:serokell/deploy-rs -- .#corpus-db
+   ```

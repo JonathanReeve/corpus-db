@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Corpus-DB v2 — Open Literary Corpus Database{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Clean, Versioned Literary Corpora for Computational Humanities</h1>
+  <p class="lead">
+    Corpus-DB v2 provides structurally segmented, boilerplate-stripped literary texts with LRM/BIBFRAME
+    provenance graphs (Project Gutenberg enriched with Wikidata &amp; Open Library), BM25 KWIC concordance search,
+    Parquet snapshots, and a sandboxed SPARQL 1.1/1.2 endpoint.
+  </p>
+  <div class="flex-row mt-1">
+    <a class="btn" href="/browse">Build a Subcorpus</a>
+    <a class="btn btn-secondary" href="/account">Get a Free Researcher API Key</a>
+    <a class="btn btn-secondary" href="/docs">Interactive OpenAPI Docs</a>
+  </div>
+</section>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.work_count }}</div>
+    <div class="stat-label">Canonical Works</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.manifestation_count }}</div>
+    <div class="stat-label">Manifestations</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.agent_count }}</div>
+    <div class="stat-label">Authors &amp; Agents</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.total_words }}</div>
+    <div class="stat-label">Indexed Words</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ triple_count }}</div>
+    <div class="stat-label">WEMI RDF Quads</div>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="card">
+    <h2>Quick KWIC Concordance Search</h2>
+    <form action="/browse" method="get">
+      <label for="home-q">Search works by title or author</label>
+      <div class="flex-row">
+        <input id="home-q" name="title" type="text" placeholder="e.g. Pride and Prejudice, Frankenstein, Misérables…"/>
+        <button class="btn" type="submit">Search</button>
+      </div>
+    </form>
+    <h3 class="mt-2">Active Immutable Snapshot</h3>
+    <p class="muted">
+      Snapshot ID: <code>{{ stats.snapshot_id }}</code><br/>
+      Built at: <code>{{ stats.built_at }}</code>
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Access Tiers &amp; Anti-Scraper Policy</h2>
+    <ul>
+      <li><strong>Anonymous / Public:</strong> Browse metadata, facets, provenance, and KWIC concordance snippets (rate-limited).</li>
+      <li><strong>Researcher API Key (Free via ORCID / GitHub):</strong> Full clean text, normalized HTML5, chapter-level JSON, bulk Parquet/N-Quads exports, and sandboxed SPARQL — with a daily download budget (default 1,000 texts/day) to protect scholarship while blocking LLM scraping.</li>
+    </ul>
+    <h3>How to Cite</h3>
+    <pre>Reeve, Jonathan. Corpus-DB v2 (Snapshot {{ stats.snapshot_id }}).
+https://corpus-db.org</pre>
+  </div>
+</section>
+{% endblock %}

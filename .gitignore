@@ -1,1 +1,12 @@
 .stack-work/
+target/
+result
+result-*
+.direnv/
+corpora/
+fuseki/
+*.db-shm
+*.db-wal
+*.sqlite-shm
+*.sqlite-wal
+#pg-meta.nix#

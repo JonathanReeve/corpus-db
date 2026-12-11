@@ -1,0 +1,61 @@
+name: CI & Deploy (Corpus-DB v2)
+
+on:
+  push:
+    branches: [v2, main]
+  pull_request:
+    branches: [v2, main]
+
+jobs:
+  check:
+    name: Nix Flake Check & Cachix Push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: cachix/cachix-action@v16
+        if: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME || 'corpus-db' }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Run nix flake check (fmt, clippy, nextest, VM test)
+        run: nix flake check --print-build-logs
+
+      - name: Build NixOS server closure
+        run: nix build .#nixosConfigurations.corpus-db.config.system.build.toplevel --print-build-logs
+
+  deploy:
+    name: Deploy to Production VPS (deploy-rs)
+    needs: check
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/v2' || github.ref == 'refs/heads/main') && secrets.DEPLOY_SSH_KEY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: cachix/cachix-action@v16
+        if: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME || 'corpus-db' }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Configure SSH deploy key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ vars.DEPLOY_HOST || 'corpus-db.org' }}" >> ~/.ssh/known_hosts
+
+      - name: Deploy with deploy-rs (automatic magic rollback enabled)
+        run: nix run github:serokell/deploy-rs -- .#corpus-db --skip-checks

@@ -1,0 +1,34 @@
+[package]
+name = "corpus-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+corpus-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+hex.workspace = true
+sha2.workspace = true
+zstd.workspace = true
+flate2.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+oxigraph.workspace = true
+oxrdf.workspace = true
+oxrdfio.workspace = true
+scraper.workspace = true
+html5ever.workspace = true
+quick-xml.workspace = true
+walkdir.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+insta.workspace = true

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{% block title %}Corpus-DB v2{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">Corpus-DB <span>v2</span></a>
+      <nav class="main-nav">
+        <a href="/">Overview</a>
+        <a href="/browse">Subcorpus Builder</a>
+        <a href="/sparql">SPARQL Playground</a>
+        <a href="/docs">API Docs</a>
+        <a href="/account">Researcher Account</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <strong>Corpus-DB v2</strong> — Open literary corpus database for digital humanities &amp; computational literary studies.
+      All hosted texts are verified US Public Domain / open-licensed. Programmatic bulk scraping for LLM pre-training is prohibited (<code>TDM-Reservation: 1</code>).
+    </div>
+  </footer>
+</body>
+</html>

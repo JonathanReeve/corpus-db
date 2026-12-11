@@ -1,0 +1,51 @@
+[package]
+name = "corpus-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "corpus-server"
+path = "src/main.rs"
+
+[dependencies]
+corpus-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+base64.workspace = true
+hex.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+oxigraph.workspace = true
+oxrdf.workspace = true
+spargebra.workspace = true
+rusqlite.workspace = true
+r2d2.workspace = true
+r2d2_sqlite.workspace = true
+tokio.workspace = true
+axum.workspace = true
+axum-extra.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+reqwest.workspace = true
+utoipa.workspace = true
+askama.workspace = true
+arc-swap.workspace = true
+governor.workspace = true
+hmac.workspace = true
+rand.workspace = true
+subtle.workspace = true
+url.workspace = true
+urlencoding.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+corpus-ingest.workspace = true
+tempfile.workspace = true
+http-body-util.workspace = true
+tower.workspace = true

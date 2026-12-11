@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Subcorpus Builder — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<h1>Interactive Subcorpus Builder</h1>
+<p class="muted">Filter works by author, Library of Congress class, subject, decade, language, genre, setting, or markup quality. Matching results and ready-to-run code snippets update live.</p>
+
+<div class="card mt-1">
+  <form
+    id="subcorpus-form"
+    hx-get="/partials/works"
+    hx-target="#works-results"
+    hx-trigger="change, submit, keyup changed delay:300ms from:input"
+    hx-push-url="false"
+  >
+    <div class="filter-grid">
+      <div>
+        <label for="f-author">Author</label>
+        <input id="f-author" name="author" value="{{ author }}" placeholder="e.g. Austen"/>
+      </div>
+      <div>
+        <label for="f-title">Title</label>
+        <input id="f-title" name="title" value="{{ title }}" placeholder="e.g. Pride"/>
+      </div>
+      <div>
+        <label for="f-lcc">LCC Prefix</label>
+        <input id="f-lcc" name="lcc" value="{{ lcc }}" placeholder="e.g. PR, PS, PQ"/>
+      </div>
+      <div>
+        <label for="f-lcsh">LCSH Subject</label>
+        <input id="f-lcsh" name="lcsh" value="{{ lcsh }}" placeholder="e.g. Gothic"/>
+      </div>
+      <div>
+        <label for="f-genre">Genre (Wikidata)</label>
+        <input id="f-genre" name="genre" value="{{ genre }}" placeholder="e.g. satire"/>
+      </div>
+      <div>
+        <label for="f-setting">Setting</label>
+        <input id="f-setting" name="setting" value="{{ setting }}" placeholder="e.g. London"/>
+      </div>
+      <div>
+        <label for="f-lang">Language</label>
+        <select id="f-lang" name="lang">
+          <option value="">Any</option>
+          {% for b in languages %}
+          <option value="{{ b.value }}" {% if b.value == lang %}selected{% endif %}>{{ b.value }} ({{ b.count }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="f-ymin">Year Min</label>
+        <input id="f-ymin" name="year_min" type="number" value="{{ year_min }}" placeholder="1800"/>
+      </div>
+      <div>
+        <label for="f-ymax">Year Max</label>
+        <input id="f-ymax" name="year_max" type="number" value="{{ year_max }}" placeholder="1900"/>
+      </div>
+      <div>
+        <label for="f-quality">Min Quality Tier</label>
+        <select id="f-quality" name="quality">
+          <option value="">Any</option>
+          <option value="dp_html5" {% if quality == "dp_html5" %}selected{% endif %}>DP HTML5+</option>
+          <option value="legacy_pg_html" {% if quality == "legacy_pg_html" %}selected{% endif %}>Legacy HTML+</option>
+          <option value="plain_text" {% if quality == "plain_text" %}selected{% endif %}>Plain Text+</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex-row">
+      <button class="btn" type="submit">Update Preview</button>
+      <a class="btn btn-secondary" href="/browse">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div id="works-results" class="mt-2">
+  {% include "partials/works_results.html" %}
+</div>
+{% endblock %}
