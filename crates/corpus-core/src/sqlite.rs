@@ -132,10 +132,19 @@ impl SqliteIndex {
 
         for wa in &work.agents {
             tx.execute(
-                "INSERT OR REPLACE INTO agents (
+                "INSERT INTO agents (
                     agent_id, name, sort_name, birth_year, death_year,
                     wikidata_qid, viaf_id, gender, nationality
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                ON CONFLICT(agent_id) DO UPDATE SET
+                    name = excluded.name,
+                    sort_name = excluded.sort_name,
+                    birth_year = COALESCE(agents.birth_year, excluded.birth_year),
+                    death_year = COALESCE(agents.death_year, excluded.death_year),
+                    wikidata_qid = COALESCE(agents.wikidata_qid, excluded.wikidata_qid),
+                    viaf_id = COALESCE(agents.viaf_id, excluded.viaf_id),
+                    gender = COALESCE(agents.gender, excluded.gender),
+                    nationality = COALESCE(agents.nationality, excluded.nationality)",
                 params![
                     wa.agent.agent_id,
                     wa.agent.name,
@@ -168,9 +177,12 @@ impl SqliteIndex {
     pub fn insert_expression(&self, expr: &Expression) -> CoreResult<()> {
         let conn = self.pool.get()?;
         conn.execute(
-            "INSERT OR REPLACE INTO expressions (
+            "INSERT INTO expressions (
                 expression_id, work_id, language, translator, spelling_variant
-            ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(expression_id) DO UPDATE SET
+                translator = COALESCE(expressions.translator, excluded.translator),
+                spelling_variant = COALESCE(expressions.spelling_variant, excluded.spelling_variant)",
             params![
                 expr.expression_id,
                 expr.work_id,
@@ -185,7 +197,7 @@ impl SqliteIndex {
     pub fn insert_manifestation(&self, m: &Manifestation) -> CoreResult<()> {
         let conn = self.pool.get()?;
         conn.execute(
-            "INSERT OR REPLACE INTO manifestations (
+            "INSERT INTO manifestations (
                 manifestation_id, expression_id, work_id, source_id, source_record_id,
                 source_url, title, language, license_spdx, license_category,
                 us_public_domain, rights_statement, markup_format, quality_tier, quality_rank,
@@ -201,7 +213,13 @@ impl SqliteIndex {
                 ?22, ?23, ?24,
                 ?25, ?26, ?27,
                 ?28, ?29
-            )",
+            )
+            ON CONFLICT(manifestation_id) DO UPDATE SET
+                title = excluded.title,
+                word_count = excluded.word_count,
+                char_count = excluded.char_count,
+                chapter_count = excluded.chapter_count,
+                downloads = excluded.downloads",
             params![
                 m.manifestation_id,
                 m.expression_id,

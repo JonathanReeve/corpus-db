@@ -29,6 +29,8 @@ const PGTERMS_BIRTHDATE: &str = "http://www.gutenberg.org/2009/pgterms/birthdate
 const PGTERMS_DEATHDATE: &str = "http://www.gutenberg.org/2009/pgterms/deathdate";
 const PGTERMS_DOWNLOADS: &str = "http://www.gutenberg.org/2009/pgterms/downloads";
 const PGTERMS_BOOKSHELF: &str = "http://www.gutenberg.org/2009/pgterms/bookshelf";
+const PGTERMS_WEBPAGE: &str = "http://www.gutenberg.org/2009/pgterms/webpage";
+const PGTERMS_MARC520: &str = "http://www.gutenberg.org/2009/pgterms/marc520";
 
 /// Project Gutenberg adapter supporting HTML5, legacy HTML, plain-text fallback,
 /// and RDF/XML metadata catalogs (`pg<id>.rdf`).
@@ -123,11 +125,14 @@ impl CorpusAdapter for GutenbergAdapter {
 
         let mut title: Option<String> = None;
         let mut description: Option<String> = None;
+        let mut marc520: Option<String> = None;
+        let mut wikipedia_url: Option<String> = None;
         let mut issued_date: Option<String> = None;
         let mut rights: Option<String> = None;
         let mut downloads: i64 = 0;
         let mut language = "en".to_string();
         let mut agents: Vec<(Agent, String)> = Vec::new();
+        let mut agent_wikipedia_urls: HashMap<String, String> = HashMap::new();
         let mut subjects: Vec<Subject> = Vec::new();
 
         for (pred, obj) in ebook_triples {
@@ -138,8 +143,20 @@ impl CorpusAdapter for GutenbergAdapter {
                     }
                 }
                 DCTERMS_DESCRIPTION => {
-                    if description.is_none() {
-                        description = term_literal(obj);
+                    if let Some(d) = term_literal(obj) {
+                        if wikipedia_url.is_none() {
+                            wikipedia_url = extract_wikipedia_url(&d);
+                        }
+                        if description.is_none()
+                            && !d.starts_with("Wikipedia page about this book:")
+                        {
+                            description = Some(d);
+                        }
+                    }
+                }
+                PGTERMS_MARC520 => {
+                    if marc520.is_none() {
+                        marc520 = term_literal(obj);
                     }
                 }
                 DCTERMS_ISSUED => {
@@ -172,8 +189,11 @@ impl CorpusAdapter for GutenbergAdapter {
                 }
                 DCTERMS_CREATOR => {
                     if let Some(agent_key) = term_node_key(obj)
-                        && let Some(agent) = parse_pg_agent(&agent_key, &triples_by_subj)
+                        && let Some((agent, wp_url)) = parse_pg_agent(&agent_key, &triples_by_subj)
                     {
+                        if let Some(url) = wp_url {
+                            agent_wikipedia_urls.insert(agent.agent_id.clone(), url);
+                        }
                         agents.push((agent, "creator".to_string()));
                     }
                 }
@@ -223,6 +243,7 @@ impl CorpusAdapter for GutenbergAdapter {
 
         let license = rights.as_deref().and_then(LicenseInfo::from_pg_rights);
         let title = title.unwrap_or_else(|| format!("Untitled PG #{}", raw.record_id));
+        let final_description = description.or(marc520);
 
         Ok(SourceMetadata {
             source_id: self.source_id().to_string(),
@@ -235,13 +256,15 @@ impl CorpusAdapter for GutenbergAdapter {
             language,
             agents,
             subjects,
-            description,
+            description: final_description,
             issued_date,
             downloads,
             license,
             original_pub_year: None,
             wikidata_qid: None,
             openlibrary_key: None,
+            wikipedia_url,
+            agent_wikipedia_urls,
             raw_quads,
         })
     }
@@ -311,11 +334,12 @@ fn term_literal(t: &Term) -> Option<String> {
 fn parse_pg_agent(
     agent_iri: &str,
     triples_by_subj: &HashMap<String, Vec<(String, Term)>>,
-) -> Option<Agent> {
+) -> Option<(Agent, Option<String>)> {
     let triples = triples_by_subj.get(agent_iri)?;
     let mut name = None;
     let mut birth_year = None;
     let mut death_year = None;
+    let mut wikipedia_url = None;
 
     for (p, o) in triples {
         match p.as_str() {
@@ -326,6 +350,13 @@ fn parse_pg_agent(
             PGTERMS_DEATHDATE => {
                 death_year = term_literal(o).and_then(|s| s.parse::<i32>().ok());
             }
+            PGTERMS_WEBPAGE => {
+                if wikipedia_url.is_none()
+                    && let Term::NamedNode(n) = o
+                {
+                    wikipedia_url = extract_wikipedia_url(n.as_str());
+                }
+            }
             _ => {}
         }
     }
@@ -334,15 +365,36 @@ fn parse_pg_agent(
     let numeric_id = agent_iri.rsplit('/').next().unwrap_or(agent_iri);
     let agent_id = format!("pg:agent:{numeric_id}");
 
-    Some(Agent {
-        agent_id,
-        sort_name: name.to_ascii_lowercase(),
-        name,
-        birth_year,
-        death_year,
-        wikidata_qid: None,
-        viaf_id: None,
-        gender: None,
-        nationality: None,
-    })
+    Some((
+        Agent {
+            agent_id,
+            sort_name: name.to_ascii_lowercase(),
+            name,
+            birth_year,
+            death_year,
+            wikidata_qid: None,
+            viaf_id: None,
+            gender: None,
+            nationality: None,
+        },
+        wikipedia_url,
+    ))
+}
+
+/// Extract and normalize a Wikipedia article URL (`https://<lang>.wikipedia.org/wiki/<Title>`)
+/// from a PG description or webpage IRI.
+pub fn extract_wikipedia_url(input: &str) -> Option<String> {
+    for token in input.split_whitespace() {
+        let cleaned = token.trim_matches(|c: char| {
+            matches!(c, '(' | ')' | '<' | '>' | '"' | '\'' | '.' | ',' | ';')
+        });
+        if let Some(rest) = cleaned
+            .strip_prefix("https://")
+            .or_else(|| cleaned.strip_prefix("http://"))
+            && rest.contains(".wikipedia.org/wiki/")
+        {
+            return Some(format!("https://{rest}"));
+        }
+    }
+    None
 }

@@ -17,7 +17,10 @@ use regex::Regex;
 use tracing::{info, warn};
 
 use crate::adapter::{CorpusAdapter, ExtractedText, SourceMetadata};
-use crate::enrich::{OpenLibraryEnricher, WikidataEnricher, normalize_title_key};
+use crate::enrich::{
+    OpenLibraryEnricher, WikidataEnricher, is_distinctive_base_title, normalize_base_title_key,
+    normalize_title_key,
+};
 
 /// Process books in bounded chunks so peak RAM stays flat (~1–2 GB) even at 78,000+ books.
 const CHUNK_SIZE: usize = 250;
@@ -130,20 +133,34 @@ pub fn build_snapshot(
     }
 
     // Pass 1 (lightweight): if Open Library enrichment is enabled, scan ONLY RDF titles
-    // to build the small `wanted_titles` HashSet (~6 MB for 78k books) before streaming the OL dump.
+    // (both exact and subtitle/volume-stripped base titles) to build `wanted_titles`.
     let openlibrary = match &cfg.openlibrary_path {
         Some(p) => {
             let mut wanted: HashSet<String> = HashSet::new();
             for (adapter, records) in &source_records {
-                let titles: Vec<String> = records
+                let pairs: Vec<(String, Option<String>)> = records
                     .par_iter()
                     .filter_map(|raw| {
                         let meta = adapter.parse_metadata(raw).ok()?;
                         meta.license.as_ref()?;
-                        Some(normalize_title_key(&meta.title))
+                        let norm = normalize_title_key(&meta.title);
+                        let base = normalize_base_title_key(&meta.title);
+                        let base_opt =
+                            if !base.is_empty() && base != norm && is_distinctive_base_title(&base)
+                            {
+                                Some(base)
+                            } else {
+                                None
+                            };
+                        Some((norm, base_opt))
                     })
                     .collect();
-                wanted.extend(titles);
+                for (norm, base_opt) in pairs {
+                    wanted.insert(norm);
+                    if let Some(b) = base_opt {
+                        wanted.insert(b);
+                    }
+                }
             }
             Some(OpenLibraryEnricher::from_works_dump(p, Some(&wanted))?)
         }
@@ -259,9 +276,23 @@ pub fn build_snapshot(
                     rec.meta.source_record_id
                 );
 
-                let work_id = if let Some(ref wd) = wikidata
-                    && rec.meta.source_id == "gutenberg"
-                    && let Some(wd_rec) = wd.lookup_pg(&rec.meta.source_record_id)
+                // Look up Open Library match first so Wikidata can also resolve via OL key (P648).
+                let matched_ol_key = openlibrary
+                    .as_ref()
+                    .and_then(|ol| ol.lookup(&rec.meta.title))
+                    .map(|w| w.key.as_str());
+
+                let matched_wd = wikidata.as_ref().and_then(|wd| {
+                    let pg_opt = if rec.meta.source_id == "gutenberg" {
+                        Some(rec.meta.source_record_id.as_str())
+                    } else {
+                        None
+                    };
+                    wd.lookup_work(pg_opt, rec.meta.wikipedia_url.as_deref(), matched_ol_key)
+                });
+
+                let work_id = if let Some(wd_rec) = matched_wd
+                    && !wd_rec.work_qid.is_empty()
                 {
                     format!("wd:{}", wd_rec.work_qid)
                 } else {
@@ -319,15 +350,18 @@ pub fn build_snapshot(
                     subjects: rec.meta.subjects,
                 };
 
-                // Apply offline enrichers
-                if let Some(ref wd) = wikidata
-                    && rec.meta.source_id == "gutenberg"
-                {
-                    let wd_quads = wd.enrich_work(&rec.meta.source_record_id, &mut work);
-                    if !wd_quads.is_empty() {
-                        enriched_wikidata += 1;
-                        chunk_quads.extend(wd_quads);
+                // Apply offline enrichers (Wikidata work + Wikidata author Wikipedia URLs + Open Library)
+                if let Some(ref wd) = wikidata {
+                    if let Some(wd_rec) = matched_wd {
+                        let wd_quads =
+                            wd.enrich_work_record(wd_rec, &rec.meta.source_record_id, &mut work);
+                        if !wd_quads.is_empty() {
+                            enriched_wikidata += 1;
+                            chunk_quads.extend(wd_quads);
+                        }
                     }
+                    let _ =
+                        wd.enrich_agents_by_wikipedia(&rec.meta.agent_wikipedia_urls, &mut work);
                 }
                 if let Some(ref ol) = openlibrary {
                     let ol_quads = ol.enrich_work(&mut work);

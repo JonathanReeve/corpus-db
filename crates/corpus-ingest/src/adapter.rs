@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -41,6 +42,10 @@ pub struct SourceMetadata {
     pub original_pub_year: Option<i32>,
     pub wikidata_qid: Option<String>,
     pub openlibrary_key: Option<String>,
+    /// Book-level Wikipedia URL extracted from source metadata (e.g. PG `dcterms:description`).
+    pub wikipedia_url: Option<String>,
+    /// Author-level Wikipedia URLs keyed by `agent_id` (e.g. PG `pgterms:webpage`).
+    pub agent_wikipedia_urls: HashMap<String, String>,
     /// Source-specific RDF quads placed in `<urn:corpus:<source_id>>`.
     pub raw_quads: Vec<Quad>,
 }

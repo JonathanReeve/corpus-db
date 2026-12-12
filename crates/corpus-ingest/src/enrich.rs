@@ -2,19 +2,31 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use corpus_core::rdf::ns;
 use corpus_core::{Subject, Work};
 use flate2::read::GzDecoder;
 use oxrdf::{GraphName, Literal, NamedNode, Quad, Subject as RdfSubject, Term};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
-/// Offline Wikidata enrichment record keyed by Project Gutenberg ID (`P2034`).
+/// Offline Wikidata enrichment record.
+/// Supports both work records (matched by `pg_id`, `wikipedia_url`, or `openlibrary_key`)
+/// and standalone author records (`record_kind = "author"`, matched by `wikipedia_url`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WikidataRecord {
-    pub pg_id: String,
+    #[serde(default)]
+    pub record_kind: Option<String>,
+    #[serde(default)]
+    pub pg_id: Option<String>,
+    #[serde(default)]
+    pub wikipedia_url: Option<String>,
+    #[serde(default)]
+    pub openlibrary_key: Option<String>,
+    #[serde(default)]
     pub work_qid: String,
     pub original_pub_year: Option<i32>,
     #[serde(default)]
@@ -29,16 +41,33 @@ pub struct WikidataRecord {
     pub viaf_id: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct WikidataAuthor {
+    pub author_qid: String,
+    pub gender: Option<String>,
+    pub nationality: Option<String>,
+    pub viaf_id: Option<String>,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct WikidataEnricher {
-    by_pg_id: HashMap<String, WikidataRecord>,
+    records: Vec<WikidataRecord>,
+    by_pg_id: HashMap<String, usize>,
+    by_wikipedia_url: HashMap<String, usize>,
+    by_ol_key: HashMap<String, usize>,
+    authors_by_wikipedia_url: HashMap<String, WikidataAuthor>,
 }
 
 impl WikidataEnricher {
     /// Load newline-delimited JSON (`*.ndjson` or `*.ndjson.gz`).
     pub fn from_ndjson(path: &Path) -> Result<Self> {
         let reader = open_maybe_gz(path)?;
+        let mut records: Vec<WikidataRecord> = Vec::new();
         let mut by_pg_id = HashMap::new();
+        let mut by_wikipedia_url = HashMap::new();
+        let mut by_ol_key = HashMap::new();
+        let mut authors_by_wikipedia_url = HashMap::new();
+
         for (line_no, line_res) in reader.lines().enumerate() {
             let line = line_res?;
             let trimmed = line.trim();
@@ -52,23 +81,98 @@ impl WikidataEnricher {
                     line_no + 1
                 )
             })?;
-            by_pg_id.insert(rec.pg_id.clone(), rec);
+
+            if rec.record_kind.as_deref() == Some("author") {
+                if let (Some(wp), Some(aqid)) = (&rec.wikipedia_url, &rec.author_qid) {
+                    authors_by_wikipedia_url.insert(
+                        normalize_wp_url(wp),
+                        WikidataAuthor {
+                            author_qid: aqid.clone(),
+                            gender: rec.author_gender.clone(),
+                            nationality: rec.author_nationality.clone(),
+                            viaf_id: rec.viaf_id.clone(),
+                        },
+                    );
+                }
+                continue;
+            }
+
+            let idx = records.len();
+            if let Some(ref pg) = rec.pg_id
+                && !pg.is_empty()
+            {
+                by_pg_id.entry(pg.clone()).or_insert(idx);
+            }
+            if let Some(ref wp) = rec.wikipedia_url
+                && !wp.is_empty()
+            {
+                by_wikipedia_url.entry(normalize_wp_url(wp)).or_insert(idx);
+            }
+            if let Some(ref ol) = rec.openlibrary_key
+                && !ol.is_empty()
+            {
+                by_ol_key.entry(normalize_ol_key(ol)).or_insert(idx);
+            }
+            records.push(rec);
         }
-        info!(count = by_pg_id.len(), path = %path.display(), "loaded Wikidata enrichment records");
-        Ok(Self { by_pg_id })
+
+        info!(
+            works = records.len(),
+            by_pg = by_pg_id.len(),
+            by_wp = by_wikipedia_url.len(),
+            by_ol = by_ol_key.len(),
+            authors_by_wp = authors_by_wikipedia_url.len(),
+            path = %path.display(),
+            "loaded Wikidata enrichment records"
+        );
+        Ok(Self {
+            records,
+            by_pg_id,
+            by_wikipedia_url,
+            by_ol_key,
+            authors_by_wikipedia_url,
+        })
     }
 
     pub fn lookup_pg(&self, pg_id: &str) -> Option<&WikidataRecord> {
-        self.by_pg_id.get(pg_id)
+        self.by_pg_id.get(pg_id).map(|&i| &self.records[i])
     }
 
-    /// Apply Wikidata enrichment to a canonical `Work` and emit provenance quads in `<urn:corpus:wikidata>`.
-    pub fn enrich_work(&self, pg_id: &str, work: &mut Work) -> Vec<Quad> {
-        let Some(rec) = self.by_pg_id.get(pg_id) else {
-            return Vec::new();
-        };
+    /// Multi-key work lookup: direct PG ID (`P2034`/`P629`) → Book Wikipedia URL → Open Library key (`P648`).
+    pub fn lookup_work(
+        &self,
+        pg_id: Option<&str>,
+        wikipedia_url: Option<&str>,
+        ol_key: Option<&str>,
+    ) -> Option<&WikidataRecord> {
+        if let Some(pg) = pg_id
+            && let Some(&i) = self.by_pg_id.get(pg)
+        {
+            return Some(&self.records[i]);
+        }
+        if let Some(wp) = wikipedia_url
+            && let Some(&i) = self.by_wikipedia_url.get(&normalize_wp_url(wp))
+        {
+            return Some(&self.records[i]);
+        }
+        if let Some(ol) = ol_key
+            && let Some(&i) = self.by_ol_key.get(&normalize_ol_key(ol))
+        {
+            return Some(&self.records[i]);
+        }
+        None
+    }
 
-        work.wikidata_qid = Some(rec.work_qid.clone());
+    /// Apply a matched `WikidataRecord` to a canonical `Work` and emit provenance quads in `<urn:corpus:wikidata>`.
+    pub fn enrich_work_record(
+        &self,
+        rec: &WikidataRecord,
+        pg_id: &str,
+        work: &mut Work,
+    ) -> Vec<Quad> {
+        if !rec.work_qid.is_empty() {
+            work.wikidata_qid = Some(rec.work_qid.clone());
+        }
         if work.original_pub_year.is_none() {
             work.original_pub_year = rec.original_pub_year;
         }
@@ -122,15 +226,16 @@ impl WikidataEnricher {
             }
         }
 
-        // Emit provenance quads into `<urn:corpus:wikidata>`
         let mut quads = Vec::new();
-        if let (Ok(g), Ok(wd_node), Ok(p_pg), Ok(p_genre), Ok(p_setting)) = (
-            NamedNode::new(ns::GRAPH_WIKIDATA),
-            NamedNode::new(format!("{}{}", ns::WD, rec.work_qid)),
-            NamedNode::new("http://www.wikidata.org/prop/direct/P2034"),
-            NamedNode::new("http://www.wikidata.org/prop/direct/P136"),
-            NamedNode::new("http://www.wikidata.org/prop/direct/P840"),
-        ) {
+        if !rec.work_qid.is_empty()
+            && let (Ok(g), Ok(wd_node), Ok(p_pg), Ok(p_genre), Ok(p_setting)) = (
+                NamedNode::new(ns::GRAPH_WIKIDATA),
+                NamedNode::new(format!("{}{}", ns::WD, rec.work_qid)),
+                NamedNode::new("http://www.wikidata.org/prop/direct/P2034"),
+                NamedNode::new("http://www.wikidata.org/prop/direct/P136"),
+                NamedNode::new("http://www.wikidata.org/prop/direct/P840"),
+            )
+        {
             let graph = GraphName::NamedNode(g);
             let subj = RdfSubject::NamedNode(wd_node);
             quads.push(Quad::new(
@@ -158,6 +263,43 @@ impl WikidataEnricher {
         }
         quads
     }
+
+    /// Backwards-compatible PG-ID lookup + enrich helper.
+    pub fn enrich_work(&self, pg_id: &str, work: &mut Work) -> Vec<Quad> {
+        let Some(rec) = self.lookup_pg(pg_id) else {
+            return Vec::new();
+        };
+        self.enrich_work_record(rec, pg_id, work)
+    }
+
+    /// Enrich work creators using PG's embedded author Wikipedia URLs (`pgterms:webpage`).
+    pub fn enrich_agents_by_wikipedia(
+        &self,
+        agent_wp_urls: &HashMap<String, String>,
+        work: &mut Work,
+    ) -> usize {
+        let mut enriched = 0usize;
+        for wa in &mut work.agents {
+            if let Some(wp) = agent_wp_urls.get(&wa.agent.agent_id)
+                && let Some(auth) = self.authors_by_wikipedia_url.get(&normalize_wp_url(wp))
+            {
+                if wa.agent.wikidata_qid.is_none() {
+                    wa.agent.wikidata_qid = Some(auth.author_qid.clone());
+                }
+                if wa.agent.gender.is_none() {
+                    wa.agent.gender = auth.gender.clone();
+                }
+                if wa.agent.nationality.is_none() {
+                    wa.agent.nationality = auth.nationality.clone();
+                }
+                if wa.agent.viaf_id.is_none() {
+                    wa.agent.viaf_id = auth.viaf_id.clone();
+                }
+                enriched += 1;
+            }
+        }
+        enriched
+    }
 }
 
 /// Extracted fields from an Open Library works dump (`ol_dump_works_latest.txt.gz`).
@@ -182,15 +324,14 @@ pub struct OpenLibraryEnricher {
 }
 
 impl OpenLibraryEnricher {
-    /// Stream an Open Library works dump (`.tsv` or `.txt.gz`), optionally filtering to only
-    /// normalized titles in `wanted_titles` so loading a 2.4 GB dump uses minimal RAM!
+    /// Stream an Open Library works dump (`.tsv` or `.txt.gz`), indexing both exact normalized
+    /// titles and base titles (with subtitles/volume markers stripped) filtered to `wanted_titles`.
     pub fn from_works_dump(path: &Path, wanted_titles: Option<&HashSet<String>>) -> Result<Self> {
         let reader = open_maybe_gz(path)?;
-        let mut by_norm_title = HashMap::new();
+        let mut by_norm_title: HashMap<String, OpenLibraryWork> = HashMap::new();
 
         for line_res in reader.lines() {
             let line = line_res?;
-            // Format: `/type/work \t /works/OL...W \t rev \t timestamp \t {json}`
             let mut cols = line.splitn(5, '\t');
             let Some(rec_type) = cols.next() else {
                 continue;
@@ -215,27 +356,27 @@ impl OpenLibraryEnricher {
             if norm.is_empty() {
                 continue;
             }
-            if let Some(wanted) = wanted_titles
-                && !wanted.contains(&norm)
-            {
+            let base = normalize_base_title_key(title);
+
+            let want_norm = wanted_titles.is_none_or(|w| w.contains(&norm));
+            let want_base = !base.is_empty()
+                && base != norm
+                && is_distinctive_base_title(&base)
+                && wanted_titles.is_none_or(|w| w.contains(&base));
+
+            if !want_norm && !want_base {
                 continue;
             }
-            // Prefer entries that have richer metadata (`first_publish_date` or `subject_places`).
+
             let is_richer = ol_work.first_publish_date.is_some()
                 || !ol_work.subject_places.is_empty()
                 || !ol_work.lc_classifications.is_empty();
-            match by_norm_title.get(&norm) {
-                None => {
-                    by_norm_title.insert(norm, ol_work);
-                }
-                Some(existing)
-                    if is_richer
-                        && existing.first_publish_date.is_none()
-                        && existing.subject_places.is_empty() =>
-                {
-                    by_norm_title.insert(norm, ol_work);
-                }
-                _ => {}
+
+            if want_norm {
+                insert_prefer_richer(&mut by_norm_title, norm, ol_work.clone(), is_richer);
+            }
+            if want_base {
+                insert_prefer_richer(&mut by_norm_title, base, ol_work, is_richer);
             }
         }
 
@@ -247,9 +388,20 @@ impl OpenLibraryEnricher {
         Ok(Self { by_norm_title })
     }
 
+    pub fn lookup(&self, title: &str) -> Option<&OpenLibraryWork> {
+        let exact = normalize_title_key(title);
+        if let Some(ol) = self.by_norm_title.get(&exact) {
+            return Some(ol);
+        }
+        let base = normalize_base_title_key(title);
+        if base != exact && is_distinctive_base_title(&base) {
+            return self.by_norm_title.get(&base);
+        }
+        None
+    }
+
     pub fn enrich_work(&self, work: &mut Work) -> Vec<Quad> {
-        let key = normalize_title_key(&work.title);
-        let Some(ol) = self.by_norm_title.get(&key) else {
+        let Some(ol) = self.lookup(&work.title) else {
             return Vec::new();
         };
 
@@ -317,6 +469,27 @@ impl OpenLibraryEnricher {
     }
 }
 
+fn insert_prefer_richer(
+    map: &mut HashMap<String, OpenLibraryWork>,
+    key: String,
+    ol_work: OpenLibraryWork,
+    is_richer: bool,
+) {
+    match map.get(&key) {
+        None => {
+            map.insert(key, ol_work);
+        }
+        Some(existing)
+            if is_richer
+                && existing.first_publish_date.is_none()
+                && existing.subject_places.is_empty() =>
+        {
+            map.insert(key, ol_work);
+        }
+        _ => {}
+    }
+}
+
 pub fn normalize_title_key(title: &str) -> String {
     title
         .chars()
@@ -331,6 +504,51 @@ pub fn normalize_title_key(title: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Strip subtitles (after `\n`, `:`, `;`) and trailing volume/part/complete qualifiers
+/// so PG titles like `"Tess of the d'Urbervilles: A Pure Woman"` or `"Les Misérables, Vol. 1"`
+/// match canonical Open Library work titles.
+pub fn normalize_base_title_key(title: &str) -> String {
+    static VOL_SUFFIX_RE: OnceLock<Regex> = OnceLock::new();
+    let re = VOL_SUFFIX_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)[,\s—–-]+(vol(ume)?\.?\s*([ivxlcdm]+|\d+).*|part\s+([ivxlcdm]+|\d+).*|tome\s+([ivxlcdm]+|\d+).*|complete.*|illustrated.*)$",
+        )
+        .expect("valid base title regex")
+    });
+
+    let head = title
+        .split(['\n', '\r', ':', ';'])
+        .next()
+        .unwrap_or(title)
+        .trim();
+    let stripped = re.replace(head, "");
+    normalize_title_key(&stripped)
+}
+
+/// Guard against false-positive base-title matches on ultra-short generic titles like `"poems"`.
+pub fn is_distinctive_base_title(base: &str) -> bool {
+    let words = base.split_whitespace().count();
+    words >= 2 || base.len() >= 10
+}
+
+fn normalize_wp_url(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        format!("https://{rest}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn normalize_ol_key(key: &str) -> String {
+    let t = key.trim();
+    if t.starts_with("/works/") {
+        t.to_string()
+    } else {
+        format!("/works/{t}")
+    }
 }
 
 fn extract_four_digit_year(s: &str) -> Option<i32> {

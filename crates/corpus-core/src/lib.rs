@@ -301,4 +301,39 @@ mod tests {
         );
         assert!(LicenseInfo::from_pg_rights("Not in the public domain in the USA.").is_none());
     }
+
+    #[test]
+    fn upsert_preserves_multi_book_authors_and_multi_manifestation_expressions() {
+        let tmp = TempDir::new().expect("tempdir");
+        let sqlite = SqliteIndex::create(&tmp.path().join("index.sqlite")).expect("create");
+        let (work1, expr1, manif1, _) = sample_work_and_manifestation();
+
+        // Second work by the SAME author (`pg:agent:68`)
+        let mut work2 = work1.clone();
+        work2.work_id = "w:pg:158".to_string();
+        work2.title = "Emma".to_string();
+        work2.sort_title = "emma".to_string();
+        work2.wikidata_qid = None;
+
+        // Second manifestation sharing the SAME expression (`e:Q170583:en`)
+        let mut manif2 = manif1.clone();
+        manif2.manifestation_id = "pg:42671".to_string();
+        manif2.source_record_id = "42671".to_string();
+
+        sqlite.insert_work(&work1).unwrap();
+        sqlite.insert_expression(&expr1).unwrap();
+        sqlite.insert_manifestation(&manif1).unwrap();
+
+        sqlite.insert_work(&work2).unwrap();
+        sqlite.insert_expression(&expr1).unwrap();
+        sqlite.insert_manifestation(&manif2).unwrap();
+
+        // Both works MUST still have Jane Austen attached (no ON DELETE CASCADE wipe!)
+        let d1 = sqlite.get_work(&work1.work_id).unwrap();
+        let d2 = sqlite.get_work(&work2.work_id).unwrap();
+        assert_eq!(d1.work.agents.len(), 1);
+        assert_eq!(d2.work.agents.len(), 1);
+        // Both manifestations of work1 MUST still exist!
+        assert_eq!(d1.manifestations.len(), 2);
+    }
 }
