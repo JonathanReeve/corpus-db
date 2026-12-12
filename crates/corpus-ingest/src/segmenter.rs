@@ -52,38 +52,10 @@ pub fn segment_pg_html(raw_html: &str, raw_bytes: Vec<u8>) -> ExtractedText {
         return segment_plain_text(raw_html, raw_bytes);
     };
 
-    // Strategy A: Structured block containers (`div.chapter`, `div.preface`, `div.footnotes`, `section`, etc.)
-    let mut raw_sections: Vec<RawSection> = Vec::new();
-    let structured_containers = collect_structured_containers(body, &toc_targets);
-
-    if !structured_containers.is_empty() {
-        for el in structured_containers {
-            if is_pg_boilerplate(el) {
-                continue;
-            }
-            let (division, kind, title) = classify_element(el);
-            let (text, html, pages, has_verse, has_drama) = extract_element_content(el);
-            if text.trim().is_empty() {
-                continue;
-            }
-            raw_sections.push(RawSection {
-                division,
-                kind,
-                title,
-                text,
-                html,
-                page_numbers: pages,
-                has_verse,
-                has_drama,
-            });
-        }
-    }
-
-    // Strategy B: Legacy HTML without container `<div>`s — walk direct children of `<body>`,
-    // stripping `*** START/END OF ... ***` markers and splitting on `<h2>`/`<h3>` headings.
-    if raw_sections.is_empty() {
-        raw_sections = extract_heading_split_sections(body);
-    }
+    // Unified walker handling wrapping `<div class="chapter">...</div>`, heading-only
+    // `<div class="chapter"><h2>...</h2></div>` markers followed by sibling `<p>`s,
+    // and legacy bare `<h2>`/`<h3>` heading-split HTML without losing sibling body paragraphs.
+    let mut raw_sections = extract_body_sections(body, &toc_targets);
 
     // Fallback: single bodymatter section if nothing else matched.
     if raw_sections.is_empty() {
@@ -99,9 +71,13 @@ pub fn segment_pg_html(raw_html: &str, raw_bytes: Vec<u8>) -> ExtractedText {
                 page_numbers: pages,
                 has_verse,
                 has_drama,
+                body_blocks: 1,
+                is_toc_like: false,
             });
         }
     }
+
+    let raw_sections = normalize_sections(raw_sections);
 
     finalize_extracted(raw_bytes, raw_sections, markup_format, quality_tier)
 }
@@ -155,8 +131,12 @@ pub fn segment_plain_text(raw_text: &str, raw_bytes: Vec<u8>) -> ExtractedText {
             page_numbers: Vec::new(),
             has_verse,
             has_drama: false,
+            body_blocks: 1,
+            is_toc_like: false,
         });
     }
+
+    let raw_sections = normalize_sections(raw_sections);
 
     finalize_extracted(
         raw_bytes,
@@ -175,6 +155,8 @@ struct RawSection {
     page_numbers: Vec<String>,
     has_verse: bool,
     has_drama: bool,
+    body_blocks: usize,
+    is_toc_like: bool,
 }
 
 fn finalize_extracted(
@@ -302,43 +284,72 @@ fn collect_toc_targets(doc: &Html) -> HashSet<String> {
     set
 }
 
-fn collect_structured_containers<'a>(
-    body: ElementRef<'a>,
-    toc_targets: &HashSet<String>,
-) -> Vec<ElementRef<'a>> {
-    let mut out = Vec::new();
-    for child in body.children() {
-        let Some(el) = ElementRef::wrap(child) else {
-            continue;
-        };
-        if is_pg_boilerplate(el) {
-            continue;
-        }
-        let tag = el.value().name();
-        if matches!(tag, "div" | "section") {
-            let is_structural = el.value().classes().any(|c| {
-                matches!(
-                    c.to_ascii_lowercase().as_str(),
-                    "chapter"
-                        | "preface"
-                        | "dedication"
-                        | "toc"
-                        | "frontmatter"
-                        | "backmatter"
-                        | "footnotes"
-                        | "appendix"
-                        | "epilogue"
-                        | "poem"
-                        | "letter"
-                )
-            }) || el.value().id().is_some_and(|id| toc_targets.contains(id));
+fn is_structural_container(el: ElementRef<'_>, toc_targets: &HashSet<String>) -> bool {
+    let tag = el.value().name();
+    if !matches!(tag, "div" | "section") {
+        return false;
+    }
+    el.value().classes().any(|c| {
+        matches!(
+            c.to_ascii_lowercase().as_str(),
+            "chapter"
+                | "preface"
+                | "dedication"
+                | "toc"
+                | "frontmatter"
+                | "backmatter"
+                | "footnotes"
+                | "appendix"
+                | "epilogue"
+                | "poem"
+                | "letter"
+        )
+    }) || el.value().id().is_some_and(|id| toc_targets.contains(id))
+}
 
-            if is_structural {
-                out.push(el);
-            }
+/// Detect DP HTML5 heading-only chapter markers like `<div class="chapter"><h2>CHAPTER I</h2></div>`
+/// whose body paragraphs appear as following siblings in `<body>` rather than children inside the `<div>`.
+fn is_heading_only_container(el: ElementRef<'_>) -> bool {
+    let Ok(body_sel) = Selector::parse("p, blockquote, ul, ol, table, div.poem, div.stanza") else {
+        return false;
+    };
+    if el.select(&body_sel).next().is_some() {
+        return false;
+    }
+    let Ok(h_sel) = Selector::parse("h1, h2, h3, h4") else {
+        return false;
+    };
+    el.select(&h_sel).next().is_some()
+}
+
+fn is_toc_element(el: ElementRef<'_>) -> bool {
+    let classes: Vec<String> = el
+        .value()
+        .classes()
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if classes
+        .iter()
+        .any(|c| c == "toc" || c == "toc2" || c == "loi")
+    {
+        return true;
+    }
+    if el.value().name() == "table"
+        && let Some(sum) = el
+            .value()
+            .attr("data-summary")
+            .or_else(|| el.value().attr("summary"))
+    {
+        let u = sum.to_ascii_uppercase();
+        if u.contains("TOC")
+            || u.contains("CONTENTS")
+            || u.contains("LOI")
+            || u.contains("ILLUSTRATION")
+        {
+            return true;
         }
     }
-    out
+    false
 }
 
 fn classify_element(el: ElementRef<'_>) -> (SegmentDivision, SegmentKind, Option<String>) {
@@ -357,10 +368,12 @@ fn classify_element(el: ElementRef<'_>) -> (SegmentDivision, SegmentKind, Option
     if classes.iter().any(|c| c == "toc")
         || heading_lower == "contents"
         || heading_lower == "table of contents"
+        || heading_lower == "illustrations"
+        || heading_lower == "list of illustrations"
     {
         return (SegmentDivision::Frontmatter, SegmentKind::Toc, heading_text);
     }
-    if classes.iter().any(|c| c == "dedication") || heading_lower.starts_with("dedication") {
+    if classes.iter().any(|c| c == "dedication") || is_dedication_heading(&heading_lower) {
         return (
             SegmentDivision::Frontmatter,
             SegmentKind::Dedication,
@@ -368,12 +381,7 @@ fn classify_element(el: ElementRef<'_>) -> (SegmentDivision, SegmentKind, Option
         );
     }
     if classes.iter().any(|c| c == "preface" || c == "frontmatter")
-        || heading_lower.starts_with("preface")
-        || heading_lower.starts_with("préface")
-        || heading_lower.starts_with("foreword")
-        || heading_lower.starts_with("etymology")
-        || heading_lower.starts_with("extracts")
-        || heading_lower.starts_with("dramatis personae")
+        || is_preface_heading(&heading_lower)
     {
         return (
             SegmentDivision::Frontmatter,
@@ -391,9 +399,7 @@ fn classify_element(el: ElementRef<'_>) -> (SegmentDivision, SegmentKind, Option
     if classes
         .iter()
         .any(|c| c == "appendix" || c == "epilogue" || c == "backmatter")
-        || heading_lower.starts_with("appendix")
-        || heading_lower.starts_with("epilogue")
-        || heading_lower.starts_with("afterword")
+        || is_backmatter_heading(&heading_lower)
     {
         return (
             SegmentDivision::Backmatter,
@@ -646,17 +652,21 @@ fn extract_verse_text(el: ElementRef<'_>) -> String {
     lines.join("\n")
 }
 
-/// Strategy B for legacy PG HTML without `<div class="chapter">`:
-/// walks direct children of `<body>`, ignores text before START / after END markers,
-/// and starts a new segment on each `<h2>` or `<h3>`.
-fn extract_heading_split_sections(body: ElementRef<'_>) -> Vec<RawSection> {
+/// Unified HTML body walker supporting:
+/// - Wrapping `<div class="chapter"><h2>...</h2><p>...</p></div>` containers,
+/// - Heading-only `<div class="chapter"><h2>...</h2></div>` dividers followed by sibling `<p>`s,
+/// - Legacy bare `<h2>`/`<h3>` heading-split HTML.
+///
+/// Merges consecutive sub-headings (e.g., `To the Honourable` + `GEORGE LYTTLETON, ESQ;`)
+/// and detects TOC/dedication/frontmatter sections.
+fn extract_body_sections(body: ElementRef<'_>, toc_targets: &HashSet<String>) -> Vec<RawSection> {
     let mut children: Vec<ElementRef<'_>> = body
         .children()
         .filter_map(ElementRef::wrap)
         .filter(|el| !is_pg_boilerplate(*el))
         .collect();
 
-    // Find START / END marker indices if present.
+    // Find START / END marker indices if present as direct body children.
     let start_idx = children
         .iter()
         .position(|el| is_start_marker(&el.text().collect::<String>()));
@@ -679,65 +689,351 @@ fn extract_heading_split_sections(body: ElementRef<'_>) -> Vec<RawSection> {
     let mut cur_pages: Vec<String> = Vec::new();
     let mut cur_verse = false;
     let mut cur_drama = false;
+    let mut cur_body_blocks = 0usize;
+    let mut cur_toc_blocks = 0usize;
+
+    let flush_current = |sections: &mut Vec<RawSection>,
+                         cur_div: &mut SegmentDivision,
+                         cur_kind: &mut SegmentKind,
+                         cur_title: &mut Option<String>,
+                         cur_text_parts: &mut Vec<String>,
+                         cur_html_parts: &mut Vec<String>,
+                         cur_pages: &mut Vec<String>,
+                         cur_verse: &mut bool,
+                         cur_drama: &mut bool,
+                         cur_body_blocks: &mut usize,
+                         cur_toc_blocks: &mut usize| {
+        if !cur_text_parts.is_empty() {
+            let is_toc_like =
+                *cur_toc_blocks >= 4 && (*cur_toc_blocks * 2 >= (*cur_body_blocks).max(1));
+            sections.push(RawSection {
+                division: *cur_div,
+                kind: *cur_kind,
+                title: cur_title.take(),
+                text: cur_text_parts.join("\n\n"),
+                html: cur_html_parts.join("\n"),
+                page_numbers: std::mem::take(cur_pages),
+                has_verse: *cur_verse,
+                has_drama: *cur_drama,
+                body_blocks: *cur_body_blocks,
+                is_toc_like,
+            });
+            cur_text_parts.clear();
+            cur_html_parts.clear();
+            *cur_verse = false;
+            *cur_drama = false;
+            *cur_body_blocks = 0;
+            *cur_toc_blocks = 0;
+        }
+    };
 
     for el in children {
         let tag = el.value().name();
-        if matches!(tag, "h2" | "h3") {
-            if !cur_text_parts.is_empty() {
+
+        // Case 1: Full wrapping structural container (`<div class="chapter"><h2>..</h2><p>..</p></div>`)
+        if is_structural_container(el, toc_targets) && !is_heading_only_container(el) {
+            flush_current(
+                &mut sections,
+                &mut cur_div,
+                &mut cur_kind,
+                &mut cur_title,
+                &mut cur_text_parts,
+                &mut cur_html_parts,
+                &mut cur_pages,
+                &mut cur_verse,
+                &mut cur_drama,
+                &mut cur_body_blocks,
+                &mut cur_toc_blocks,
+            );
+            let (division, kind, title) = classify_element(el);
+            let (text, html, pages, has_verse, has_drama) = extract_element_content(el);
+            if !text.trim().is_empty() {
                 sections.push(RawSection {
-                    division: cur_div,
-                    kind: cur_kind,
-                    title: cur_title.take(),
-                    text: cur_text_parts.join("\n\n"),
-                    html: cur_html_parts.join("\n"),
-                    page_numbers: std::mem::take(&mut cur_pages),
-                    has_verse: cur_verse,
-                    has_drama: cur_drama,
+                    division,
+                    kind,
+                    title,
+                    text,
+                    html,
+                    page_numbers: pages,
+                    has_verse,
+                    has_drama,
+                    body_blocks: 1,
+                    is_toc_like: is_toc_element(el),
                 });
-                cur_text_parts.clear();
-                cur_html_parts.clear();
-                cur_verse = false;
-                cur_drama = false;
             }
-            let heading = collapse_ws(&el.text().collect::<String>());
-            if let Some((d, k, h)) = classify_heading_text(&heading) {
-                cur_div = d;
-                cur_kind = k;
-                cur_title = Some(h);
-            } else {
-                cur_div = SegmentDivision::Bodymatter;
-                cur_kind = SegmentKind::Chapter;
-                cur_title = Some(heading.clone());
-            }
-            cur_html_parts.push(format!("<{tag}>{}</{tag}>", escape_html(&heading)));
-            cur_text_parts.push(heading);
-        } else if tag == "h1" {
-            // Skip document title header before first chapter.
             continue;
-        } else {
+        }
+
+        // Case 2: Heading-only structural divider (`<div class="chapter"><h2>...</h2></div>`)
+        // OR bare `<h2>`/`<h3>` heading
+        let heading_marker =
+            if is_structural_container(el, toc_targets) && is_heading_only_container(el) {
+                let (d, k, h) = classify_element(el);
+                h.map(|heading| (d, k, heading, "h2"))
+            } else if matches!(tag, "h2" | "h3") {
+                let heading = collapse_ws(&extract_inline_text_without_pageno(el));
+                if heading.is_empty() {
+                    None
+                } else if let Some((d, k, h)) = classify_heading_text(&heading) {
+                    Some((d, k, h, tag))
+                } else {
+                    Some((
+                        SegmentDivision::Bodymatter,
+                        SegmentKind::Chapter,
+                        heading,
+                        tag,
+                    ))
+                }
+            } else {
+                None
+            };
+
+        if let Some((div, kind, heading, htag)) = heading_marker {
+            // Merge consecutive non-numbered headings with no intervening body paragraphs (e.g.
+            // `<h2>To the Honourable</h2><h3>GEORGE LYTTLETON, ESQ;</h3>`) instead of emitting
+            // a bogus 3-word chapter. Never merge a numbered bodymatter heading (`BOOK I`,
+            // `Chapter i`) onto a preceding unnumbered heading (e.g. a dedication signature like
+            // `HENRY FIELDING.`), so the orphan signature attaches back to the preceding section.
+            let incoming_is_numbered = is_numbered_bodymatter_heading(&heading);
+            let cur_is_numbered = cur_title
+                .as_deref()
+                .is_some_and(is_numbered_bodymatter_heading);
+            let should_merge_heading = !cur_text_parts.is_empty()
+                && cur_body_blocks == 0
+                && !incoming_is_numbered
+                && !cur_is_numbered;
+
+            if should_merge_heading {
+                let merged_title = match cur_title.take() {
+                    Some(prev) => format!("{prev} — {heading}"),
+                    None => heading.clone(),
+                };
+                if cur_div == SegmentDivision::Bodymatter && div != SegmentDivision::Bodymatter {
+                    cur_div = div;
+                    cur_kind = kind;
+                }
+                cur_title = Some(merged_title);
+                cur_html_parts.push(format!("<{htag}>{}</{htag}>", escape_html(&heading)));
+                cur_text_parts.push(heading);
+            } else {
+                flush_current(
+                    &mut sections,
+                    &mut cur_div,
+                    &mut cur_kind,
+                    &mut cur_title,
+                    &mut cur_text_parts,
+                    &mut cur_html_parts,
+                    &mut cur_pages,
+                    &mut cur_verse,
+                    &mut cur_drama,
+                    &mut cur_body_blocks,
+                    &mut cur_toc_blocks,
+                );
+                cur_div = div;
+                cur_kind = kind;
+                cur_title = Some(heading.clone());
+                cur_html_parts.push(format!("<{htag}>{}</{htag}>", escape_html(&heading)));
+                cur_text_parts.push(heading);
+            }
+            continue;
+        }
+
+        if tag == "h1" {
+            // Document title header before first chapter.
+            continue;
+        }
+
+        // Case 3: Body content element (paragraphs, poems, blockquotes, lists, tables, divs)
+        if is_toc_element(el) {
+            cur_toc_blocks += 1;
+        }
+        let before_len = cur_text_parts.len();
+        if matches!(tag, "p" | "blockquote" | "li") {
             extract_page_anchors(el, &mut cur_pages);
             let txt = collapse_ws(&extract_inline_text_without_pageno(el));
             if !txt.is_empty() {
                 cur_text_parts.push(txt.clone());
                 cur_html_parts.push(format!("<p>{}</p>", escape_html(&txt)));
             }
+        } else if tag == "hr" {
+            if !cur_text_parts.is_empty() {
+                cur_html_parts.push("<hr class=\"scene-break\"/>".to_string());
+                cur_text_parts.push("* * *".to_string());
+            }
+        } else {
+            collect_node_content(
+                el,
+                &mut cur_text_parts,
+                &mut cur_html_parts,
+                &mut cur_pages,
+                &mut cur_verse,
+                &mut cur_drama,
+            );
+        }
+        if cur_text_parts.len() > before_len {
+            cur_body_blocks += cur_text_parts.len() - before_len;
         }
     }
 
-    if !cur_text_parts.is_empty() {
-        sections.push(RawSection {
-            division: cur_div,
-            kind: cur_kind,
-            title: cur_title,
-            text: cur_text_parts.join("\n\n"),
-            html: cur_html_parts.join("\n"),
-            page_numbers: cur_pages,
-            has_verse: cur_verse,
-            has_drama: cur_drama,
-        });
-    }
+    flush_current(
+        &mut sections,
+        &mut cur_div,
+        &mut cur_kind,
+        &mut cur_title,
+        &mut cur_text_parts,
+        &mut cur_html_parts,
+        &mut cur_pages,
+        &mut cur_verse,
+        &mut cur_drama,
+        &mut cur_body_blocks,
+        &mut cur_toc_blocks,
+    );
 
     sections
+}
+
+/// Post-process extracted sections to fix three common literary segmentation pitfalls:
+/// 1. Trailing heading-only signatures (`HENRY FIELDING.`) merge into the preceding section.
+/// 2. Sections whose content is mostly TOC links (`p.toc` / `<table data-summary="TOC">`) become `Frontmatter / Toc`.
+/// 3. When a book has numbered bodymatter divisions (`Chapter I`, `Book I`, `Letter I`, etc.),
+///    any unnumbered leading title/byline/dedication/preface sections before the first numbered
+///    division are reclassified as `Frontmatter`.
+fn normalize_sections(raw: Vec<RawSection>) -> Vec<RawSection> {
+    // Pass 1: Merge heading-only orphan sections (0 body blocks, e.g. dedication signatures)
+    // into the preceding section unless they are a major structural marker (Book I / Part I).
+    let mut merged: Vec<RawSection> = Vec::with_capacity(raw.len());
+    for mut sec in raw {
+        if sec.is_toc_like {
+            sec.division = SegmentDivision::Frontmatter;
+            sec.kind = SegmentKind::Toc;
+        }
+        let is_orphan_heading =
+            sec.body_blocks == 0 && !sec.title.as_deref().is_some_and(is_major_division_heading);
+
+        if is_orphan_heading && let Some(prev) = merged.last_mut() {
+            prev.text.push_str("\n\n");
+            prev.text.push_str(&sec.text);
+            prev.html.push('\n');
+            prev.html.push_str(&sec.html);
+            prev.page_numbers.extend(sec.page_numbers);
+            continue;
+        }
+        merged.push(sec);
+    }
+
+    // Pass 2: Positional frontmatter inference before the first numbered bodymatter chapter/book/letter.
+    let numbered_indices: Vec<usize> = merged
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let t = s.title.as_deref()?;
+            if is_numbered_bodymatter_heading(t) {
+                Some(i)
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    if numbered_indices.len() >= 2
+        && let Some(&first_body) = numbered_indices.first()
+        && first_body > 0
+    {
+        for sec in &mut merged[..first_body] {
+            if sec.division == SegmentDivision::Bodymatter {
+                let lower = sec
+                    .title
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if lower == "prologue" || lower.starts_with("prologue ") {
+                    continue;
+                }
+                sec.division = SegmentDivision::Frontmatter;
+                if sec.is_toc_like || lower.contains("contents") || lower.contains("illustrations")
+                {
+                    sec.kind = SegmentKind::Toc;
+                } else if is_dedication_heading(&lower)
+                    || sec
+                        .text
+                        .to_ascii_lowercase()
+                        .contains("respectfully inscribed")
+                    || sec.text.to_ascii_lowercase().contains("most obedient")
+                {
+                    sec.kind = SegmentKind::Dedication;
+                } else {
+                    sec.kind = SegmentKind::Preface;
+                }
+            }
+        }
+    }
+
+    merged
+}
+
+fn is_major_division_heading(title: &str) -> bool {
+    let lower = title.trim().to_ascii_lowercase();
+    lower.starts_with("book ")
+        || lower.starts_with("part ")
+        || lower.starts_with("volume ")
+        || lower.starts_with("vol. ")
+        || lower.starts_with("act ")
+        || lower.starts_with("tome ")
+}
+
+fn is_numbered_bodymatter_heading(title: &str) -> bool {
+    let trimmed = title.trim();
+    if heading_regex().is_match(trimmed) {
+        return true;
+    }
+    // Also match standalone Roman numeral chapter titles like `I.` or `CHAPTER I.`
+    static ROMAN_RE: OnceLock<Regex> = OnceLock::new();
+    let r = ROMAN_RE.get_or_init(|| {
+        Regex::new(r"(?i)^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\.?(\s*[.—–-].*)?$")
+            .expect("valid roman regex")
+    });
+    r.is_match(trimmed)
+}
+
+fn is_dedication_heading(lower: &str) -> bool {
+    let t = lower.trim();
+    t.starts_with("dedication")
+        || t.starts_with("to the honourable")
+        || t.starts_with("to the honorable")
+        || t.starts_with("to the right honourable")
+        || t.starts_with("to the reader")
+        || t.starts_with("dedicated to")
+        || t.starts_with("inscribed to")
+}
+
+fn is_preface_heading(lower: &str) -> bool {
+    let t = lower.trim().trim_end_matches('.');
+    t.starts_with("preface")
+        || t.starts_with("the preface")
+        || t.starts_with("préface")
+        || t.starts_with("foreword")
+        || t.starts_with("introduction")
+        || t.starts_with("etymology")
+        || t.starts_with("extracts")
+        || t.starts_with("dramatis personae")
+        || t.starts_with("transcriber")
+        || t.starts_with("editor's note")
+        || t.starts_with("author's note")
+        || t.starts_with("advertisement")
+        || t.starts_with("by ")
+        || t == "note"
+        || t == "notes to the reader"
+}
+
+fn is_backmatter_heading(lower: &str) -> bool {
+    let t = lower.trim().trim_end_matches('.');
+    t.starts_with("appendix")
+        || t.starts_with("epilogue")
+        || t.starts_with("afterword")
+        || t.starts_with("postscript")
+        || t.starts_with("glossary")
+        || t.starts_with("endnotes")
+        || t.starts_with("bibliography")
 }
 
 fn is_start_marker(s: &str) -> bool {
@@ -803,35 +1099,46 @@ fn detect_plain_heading(trimmed: &str) -> Option<(SegmentDivision, SegmentKind, 
 }
 
 fn classify_heading_text(trimmed: &str) -> Option<(SegmentDivision, SegmentKind, String)> {
-    let lower = trimmed.trim_end_matches('.').to_ascii_lowercase();
-    match lower.as_str() {
-        "preface" | "the preface" | "préface" | "foreword" | "introduction" => Some((
-            SegmentDivision::Frontmatter,
-            SegmentKind::Preface,
-            trimmed.to_string(),
-        )),
-        "dedication" => Some((
-            SegmentDivision::Frontmatter,
-            SegmentKind::Dedication,
-            trimmed.to_string(),
-        )),
-        "contents" | "table of contents" => Some((
+    let lower = trimmed.trim().trim_end_matches('.').to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "contents" | "table of contents" | "illustrations" | "list of illustrations"
+    ) {
+        return Some((
             SegmentDivision::Frontmatter,
             SegmentKind::Toc,
             trimmed.to_string(),
-        )),
-        "epilogue" | "appendix" | "afterword" => Some((
+        ));
+    }
+    if is_dedication_heading(&lower) {
+        return Some((
+            SegmentDivision::Frontmatter,
+            SegmentKind::Dedication,
+            trimmed.to_string(),
+        ));
+    }
+    if is_preface_heading(&lower) {
+        return Some((
+            SegmentDivision::Frontmatter,
+            SegmentKind::Preface,
+            trimmed.to_string(),
+        ));
+    }
+    if is_backmatter_heading(&lower) {
+        return Some((
             SegmentDivision::Backmatter,
             SegmentKind::Appendix,
             trimmed.to_string(),
-        )),
-        "footnotes" | "notes" => Some((
+        ));
+    }
+    if matches!(lower.as_str(), "footnotes" | "notes") {
+        return Some((
             SegmentDivision::Backmatter,
             SegmentKind::Footnote,
             trimmed.to_string(),
-        )),
-        _ => None,
+        ));
     }
+    None
 }
 
 fn flush_plain_section(
@@ -867,6 +1174,8 @@ fn flush_plain_section(
         page_numbers: Vec::new(),
         has_verse,
         has_drama: false,
+        body_blocks: 1,
+        is_toc_like: false,
     });
 }
 

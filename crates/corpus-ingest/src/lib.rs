@@ -12,7 +12,7 @@ pub mod segmenter;
 pub use adapter::{CorpusAdapter, ExtractedText, RawContentKind, RawRecord, SourceMetadata};
 pub use builder::{BuildConfig, BuildReport, build_snapshot, is_partial_volume_title};
 pub use enrich::{OpenLibraryEnricher, WikidataEnricher, WikidataRecord};
-pub use gutenberg::GutenbergAdapter;
+pub use gutenberg::{GutenbergAdapter, clean_marc_title};
 pub use minhash::{compute_minhash_hex, estimate_jaccard_hex};
 pub use mirror::{DEFAULT_PG_MIRRORS, MirrorConfig, build_rsync_args, run_pg_mirror};
 pub use segmenter::{segment_pg_html, segment_plain_text, strip_pg_text_boilerplate};
@@ -180,5 +180,119 @@ mod tests {
         assert!(!is_partial_volume_title(
             "Les Misérables, Complete (Volumes 1-5)"
         ));
+    }
+
+    #[test]
+    fn clean_marc_title_strips_subfields_and_preserves_currency() {
+        assert_eq!(
+            clean_marc_title("Peter Pan : $b [Peter and Wendy]"),
+            "Peter Pan: [Peter and Wendy]"
+        );
+        assert_eq!(
+            clean_marc_title("Black Beauty : $b The autobiography of a horse"),
+            "Black Beauty: The autobiography of a horse"
+        );
+        assert_eq!(
+            clean_marc_title("The $30,000 Bequest, and Other Stories"),
+            "The $30,000 Bequest, and Other Stories"
+        );
+        assert_eq!(
+            clean_marc_title("History of Tom Jones : $b a Foundling / $c by Henry Fielding"),
+            "History of Tom Jones: a Foundling"
+        );
+    }
+
+    #[test]
+    fn heading_only_chapter_divs_preserve_sibling_paragraphs() {
+        let html = r#"<!doctype html><html><body>
+            <header id="pg-header"><div id="pg-start-separator">*** START ***</div></header>
+            <div class="chapter"><h2>PREFACE.</h2></div>
+            <p>The event on which this fiction is founded has been supposed possible.</p>
+            <div class="chapter"><h2>LETTER I.</h2></div>
+            <p>You will rejoice to hear that no disaster has accompanied the commencement of an enterprise.</p>
+            <div class="chapter"><h2>LETTER II.</h2></div>
+            <p>How slowly the time passes here, encompassed as I am by frost and snow!</p>
+        </body></html>"#;
+
+        let extracted = segment_pg_html(html, html.as_bytes().to_vec());
+        assert!(extracted.plain_text.contains("no disaster has accompanied"));
+        assert!(
+            extracted
+                .plain_text
+                .contains("encompassed as I am by frost")
+        );
+        assert!(extracted.word_count >= 35);
+        assert_eq!(extracted.segments.len(), 3);
+        assert_eq!(extracted.segments[0].division, SegmentDivision::Frontmatter);
+        assert_eq!(extracted.segments[0].kind, SegmentKind::Preface);
+        assert_eq!(extracted.segments[1].division, SegmentDivision::Bodymatter);
+        assert_eq!(extracted.segments[1].kind, SegmentKind::Letter);
+        assert_eq!(extracted.segments[2].division, SegmentDivision::Bodymatter);
+    }
+
+    #[test]
+    fn tom_jones_frontmatter_and_dedication_headings_merge_cleanly() {
+        let html = r##"<!doctype html><html><body>
+            <h1>THE HISTORY OF TOM JONES, A FOUNDLING</h1>
+            <h2>By Henry Fielding</h2>
+            <p><b>CONTENTS</b></p>
+            <p class="toc"><a href="#c1">Chapter i.</a></p>
+            <p class="toc"><a href="#c2">Chapter ii.</a></p>
+            <p class="toc"><a href="#c3">Chapter iii.</a></p>
+            <p class="toc"><a href="#c4">Chapter iv.</a></p>
+            <h2>To the Honourable</h2>
+            <h3>GEORGE LYTTLETON, ESQ;</h3>
+            <p>SIR, Notwithstanding your constant refusal, when I have asked leave to prefix your name to this dedication.</p>
+            <h3>HENRY FIELDING.</h3>
+            <h2>BOOK I. — BIRTH OF THE FOUNDLING</h2>
+            <h3>Chapter i. — The introduction to the work</h3>
+            <p>An author ought to consider himself, not as a gentleman who gives a private treat.</p>
+            <h3>Chapter ii. — A short description of squire Allworthy</h3>
+            <p>In that part of the western division of this kingdom which is commonly called Somersetshire.</p>
+        </body></html>"##;
+
+        let extracted = segment_pg_html(html, html.as_bytes().to_vec());
+        assert_eq!(extracted.segments[0].division, SegmentDivision::Frontmatter);
+        assert_eq!(extracted.segments[0].kind, SegmentKind::Toc);
+        assert_eq!(extracted.segments[1].division, SegmentDivision::Frontmatter);
+        assert_eq!(extracted.segments[1].kind, SegmentKind::Dedication);
+        // "To the Honourable", "GEORGE LYTTLETON, ESQ;", and "HENRY FIELDING." merged into 1 dedication!
+        assert!(extracted.segments[1].text.contains("HENRY FIELDING."));
+        assert!(
+            !extracted
+                .segments
+                .iter()
+                .any(|s| s.title.as_deref() == Some("To the Honourable"))
+        );
+        assert!(extracted.segments.iter().any(|s| {
+            s.division == SegmentDivision::Bodymatter
+                && s.title
+                    .as_deref()
+                    .is_some_and(|t| t.starts_with("Chapter i."))
+        }));
+    }
+
+    #[test]
+    fn wikidata_richness_prefers_canonical_work_over_edition_items() {
+        let tmp = TempDir::new().expect("tempdir");
+        let p = tmp.path().join("wd.ndjson");
+        let ndjson = concat!(
+            r#"{"record_kind":"work","pg_id":"41445","wikipedia_url":null,"openlibrary_key":null,"work_qid":"Q140774041","original_pub_year":2012,"genres":[],"settings":[],"characters":[],"author_qid":"Q47152","author_gender":"female","author_nationality":"UK","viaf_id":null}"#,
+            "\n",
+            r#"{"record_kind":"work","pg_id":"41445","wikipedia_url":"https://en.wikipedia.org/wiki/Frankenstein","openlibrary_key":"/works/OL25595002W","work_qid":"Q150827","original_language":"en","original_pub_year":1818,"genres":["Gothic fiction"],"settings":[],"characters":[],"author_qid":"Q47152","author_gender":"female","author_nationality":"UK","viaf_id":"185508590"}"#,
+            "\n"
+        );
+        std::fs::write(&p, ndjson).unwrap();
+        let enricher = WikidataEnricher::from_ndjson(&p).unwrap();
+        let matched = enricher
+            .lookup_work(
+                Some("41445"),
+                Some("https://en.wikipedia.org/wiki/Frankenstein"),
+                None,
+            )
+            .expect("matched");
+        assert_eq!(matched.work_qid, "Q150827");
+        assert_eq!(matched.original_pub_year, Some(1818));
+        assert_eq!(matched.original_language.as_deref(), Some("en"));
     }
 }

@@ -3,10 +3,10 @@
 {% block title %}Full Text Search (KWIC) — Corpus-DB v2{% endblock %}
 
 {% block content %}
-<h1>Full Text Search (KWIC)</h1>
+<h1>Full Text Search (KWIC) <span class="info-tip" tabindex="0" data-tip="Key Word in Context: displays matching search terms highlighted inside their surrounding sentence context across every book.">i</span></h1>
 <p class="muted">
-  Search across the full cleaned text of every book using BM25 ranking and inspect highlighted Key Word in Context
-  (KWIC) snippets. Use quotes for exact phrases (e.g. <code>"universally acknowledged"</code>).
+  Search across the full cleaned text of every book using BM25 <span class="info-tip" tabindex="0" data-tip="Okapi BM25: an information-retrieval ranking score that weights term frequency against document length and inverse document frequency.">i</span> ranking and inspect highlighted concordance
+  snippets. Use quotes for exact phrases (e.g. <code>"universally acknowledged"</code>).
 </p>
 
 <div class="card mt-1">
@@ -15,6 +15,8 @@
     method="get"
     hx-get="/partials/search"
     hx-target="#search-results"
+    hx-indicator="#search-loading"
+    hx-disabled-elt="find button[type='submit']"
     hx-trigger="submit, change from:#search-lang"
   >
     <div class="filter-grid">
@@ -37,6 +39,11 @@
       <a class="btn btn-secondary" href="/search">Clear</a>
     </div>
   </form>
+</div>
+
+<div id="search-loading" class="loading-banner htmx-indicator" role="status" aria-live="polite">
+  <span class="spinner" aria-hidden="true"></span>
+  <span>Searching full text across the corpus…</span>
 </div>
 
 <div id="search-results" class="mt-2">

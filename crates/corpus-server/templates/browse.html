@@ -6,8 +6,7 @@
 <h1>Interactive Subcorpus Builder</h1>
 <p class="muted">
   Filter works by keyword, author, Library of Congress class, LCSH subject, genre, narrative setting, decade,
-  language, or markup quality. Click any subject, genre, or author pill to pivot your filter, and copy
-  ready-to-run code snippets below.
+  language, or markup quality, then copy reproducible download code below.
 </p>
 
 <div class="card mt-1">
@@ -17,6 +16,7 @@
     method="get"
     hx-get="/partials/works"
     hx-target="#works-results"
+    hx-indicator="#browse-loading"
     hx-trigger="change, submit, keyup changed delay:300ms from:input"
     hx-push-url="false"
   >
@@ -34,19 +34,19 @@
         <input id="f-title" name="title" value="{{ title }}" placeholder="e.g. Frankenstein"/>
       </div>
       <div>
-        <label for="f-lcc">LCC Prefix</label>
+        <label for="f-lcc">LCC Prefix <span class="info-tip" tabindex="0" data-tip="Library of Congress Classification prefix: e.g. PR (English literature), PS (American literature), PQ (French/Italian/Spanish literature), PT (Germanic).">i</span></label>
         <input id="f-lcc" name="lcc" value="{{ lcc }}" placeholder="e.g. PR, PS, PQ"/>
       </div>
       <div>
-        <label for="f-lcsh">LCSH Subject</label>
+        <label for="f-lcsh">LCSH Subject <span class="info-tip" tabindex="0" data-tip="Library of Congress Subject Headings: controlled topical descriptors assigned in bibliographic records (e.g. Gothic fiction, Bildungsromans, London).">i</span></label>
         <input id="f-lcsh" name="lcsh" value="{{ lcsh }}" placeholder="e.g. Gothic"/>
       </div>
       <div>
-        <label for="f-genre">Genre (Wikidata)</label>
+        <label for="f-genre">Genre (Wikidata) <span class="info-tip" tabindex="0" data-tip="Literary genre imported from Wikidata property P136 (e.g. psychological fiction, science fiction, epistolary novel).">i</span></label>
         <input id="f-genre" name="genre" value="{{ genre }}" placeholder="e.g. psychological fiction"/>
       </div>
       <div>
-        <label for="f-setting">Setting</label>
+        <label for="f-setting">Setting <span class="info-tip" tabindex="0" data-tip="Narrative location imported from Wikidata property P840 (narrative location) and Open Library subject places.">i</span></label>
         <input id="f-setting" name="setting" value="{{ setting }}" placeholder="e.g. London"/>
       </div>
       <div>
@@ -67,7 +67,7 @@
         <input id="f-ymax" name="year_max" type="number" value="{{ year_max }}" placeholder="1900"/>
       </div>
       <div>
-        <label for="f-quality">Min Quality Tier</label>
+        <label for="f-quality">Min Quality Tier <span class="info-tip" tabindex="0" data-tip="Source markup fidelity: DP HTML5 (Distributed Proofreaders semantic HTML5 with chapter structure), Legacy HTML, or Plain Text.">i</span></label>
         <select id="f-quality" name="quality">
           <option value="">Any</option>
           <option value="dp_html5" {% if quality == "dp_html5" %}selected{% endif %}>DP HTML5+</option>
@@ -81,6 +81,11 @@
       <a class="btn btn-secondary" href="/browse">Reset</a>
     </div>
   </form>
+</div>
+
+<div id="browse-loading" class="loading-banner htmx-indicator" role="status" aria-live="polite">
+  <span class="spinner" aria-hidden="true"></span>
+  <span>Filtering works…</span>
 </div>
 
 <div id="works-results" class="mt-2">

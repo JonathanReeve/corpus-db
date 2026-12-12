@@ -8,18 +8,18 @@
   <p class="lead">
     Live interactive overview of snapshot <code>{{ stats.snapshot_id }}</code> — covering structural chapter counts,
     word-count rankings, historical publication decades, languages, Library of Congress classes, Wikidata genres,
-    and linked-data enrichment coverage. Click bars on rankings or facets to jump directly into matching works!
+    and linked-data enrichment coverage.
   </p>
 </section>
 
 <section class="stats-grid">
   <div class="stat-card">
     <div class="stat-value">{{ stats.work_count }}</div>
-    <div class="stat-label">Canonical Works</div>
+    <div class="stat-label">Canonical Works <span class="info-tip" tabindex="0" data-tip="Distinct intellectual works (e.g., Pride and Prejudice), grouping translations and alternate editions together.">i</span></div>
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ stats.manifestation_count }}</div>
-    <div class="stat-label">Manifestations</div>
+    <div class="stat-label">Manifestations <span class="info-tip" tabindex="0" data-tip="Individual concrete editions or digital texts (e.g., Project Gutenberg #1342) belonging to a Work.">i</span></div>
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ stats.agent_count }}</div>
@@ -31,19 +31,19 @@
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ triple_count }}</div>
-    <div class="stat-label">WEMI RDF Quads</div>
+    <div class="stat-label">WEMI RDF Quads <span class="info-tip" tabindex="0" data-tip="RDF statements organized by the IFLA LRM / WEMI model (Work, Expression, Manifestation, Item) across named provenance graphs.">i</span></div>
   </div>
 </section>
 
 <section class="grid-2 mt-2">
   <div class="chart-card">
     <h2>Works by Chapter Count (Sorted Top 25)</h2>
-    <p class="muted">Click any bar to inspect the work and its segmented table of contents.</p>
+    <p class="muted">Select a bar to inspect the work and its segmented table of contents.</p>
     <div class="chart-wrap-tall"><canvas id="chart-top-chapters"></canvas></div>
   </div>
   <div class="chart-card">
     <h2>Longest Works by Total Word Count (Sorted Top 25)</h2>
-    <p class="muted">Click any bar to open the work's metadata, manifestations, and chapters.</p>
+    <p class="muted">Select a bar to open the work's metadata, manifestations, and chapters.</p>
     <div class="chart-wrap-tall"><canvas id="chart-top-words"></canvas></div>
   </div>
 </section>
@@ -69,13 +69,13 @@
 
 <section class="grid-2 mt-2">
   <div class="chart-card">
-    <h2>Top Library of Congress Classes (LCC)</h2>
-    <p class="muted">Click any bar to browse works in that LCC class.</p>
+    <h2>Top Library of Congress Classes (LCC) <span class="info-tip" tabindex="0" data-tip="Library of Congress Classification: alphanumeric subject codes such as PR (English literature), PS (American literature), and PQ (Romance literatures).">i</span></h2>
+    <p class="muted">Most represented literary and topical classifications.</p>
     <div class="chart-wrap"><canvas id="chart-lcc"></canvas></div>
   </div>
   <div class="chart-card">
-    <h2>Top Wikidata Genres</h2>
-    <p class="muted">Click any bar to filter the Subcorpus Builder by genre.</p>
+    <h2>Top Wikidata Genres <span class="info-tip" tabindex="0" data-tip="Literary genres linked from Wikidata property P136 (genre).">i</span></h2>
+    <p class="muted">Most frequent linked literary genres across works.</p>
     <div class="chart-wrap"><canvas id="chart-genres"></canvas></div>
   </div>
 </section>
@@ -83,11 +83,11 @@
 <section class="grid-2 mt-2">
   <div class="chart-card">
     <h2>Top Languages</h2>
-    <p class="muted">Click a slice to browse works in that language.</p>
+    <p class="muted">Distribution of manifestations by ISO language code.</p>
     <div class="chart-wrap"><canvas id="chart-langs"></canvas></div>
   </div>
   <div class="chart-card">
-    <h2>Metadata Enrichment &amp; Authority Coverage</h2>
+    <h2>Metadata Enrichment &amp; Authority Coverage <span class="info-tip" tabindex="0" data-tip="Share of works and authors linked to Open Library work IDs, Wikidata QIDs, original publication years, and biographical metadata.">i</span></h2>
     <p class="muted">Percentage of works &amp; authors linked to external authorities and dates.</p>
     <div class="chart-wrap"><canvas id="chart-coverage"></canvas></div>
   </div>
@@ -95,35 +95,69 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
-const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-const textColor = isDark ? '#edeae4' : '#1c1b18';
-const gridColor = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.08)';
-const palette = [
-  '#2c4f7c', '#3d7ea6', '#5aa469', '#d48c28', '#b85042',
-  '#7b5ea7', '#2f8f83', '#c86d51', '#547aa5', '#9d6b53',
-  '#4e937a', '#b5838d', '#6d6875', '#e09f3e', '#335c67'
-];
+function detectThemeColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const bodyBg = getComputedStyle(document.body).backgroundColor || '';
+  const m = bodyBg.match(/\d+/g);
+  let bgDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (m && m.length >= 3) {
+    const lum = (0.299 * Number(m[0]) + 0.587 * Number(m[1]) + 0.114 * Number(m[2])) / 255;
+    bgDark = lum < 0.45;
+  }
+  const cssText = styles.getPropertyValue('--text').trim();
+  const textColor = bgDark ? '#edeae4' : (cssText || '#1c1b18');
+  const gridColor = bgDark ? 'rgba(237,234,228,0.14)' : 'rgba(28,27,24,0.09)';
+  const tooltipBg = bgDark ? '#272520' : '#1c1b18';
+  return { isDark: bgDark, textColor, gridColor, tooltipBg };
+}
 
-Chart.defaults.color = textColor;
-Chart.defaults.borderColor = gridColor;
+const palette = [
+  '#4d84bd', '#569ec9', '#5aa469', '#e09f3e', '#d16558',
+  '#9378c4', '#3aa89b', '#d97f62', '#6a96c7', '#b5846b',
+  '#5ead8f', '#c7939e', '#868091', '#ebb154', '#467d8c'
+];
 
 function trunc(s, n) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-async function renderAllCharts() {
-  const resp = await fetch('/api/v1/stats/charts');
-  const data = await resp.json();
+const activeCharts = [];
+let cachedChartData = null;
 
-  // 1. Top 25 by Chapters (sorted horizontal bar, clickable)
-  new Chart(document.getElementById('chart-top-chapters'), {
+function buildCharts(data) {
+  while (activeCharts.length) {
+    activeCharts.pop().destroy();
+  }
+  const { isDark, textColor, gridColor, tooltipBg } = detectThemeColors();
+  Chart.defaults.color = textColor;
+  Chart.defaults.borderColor = gridColor;
+
+  const axisStyle = {
+    ticks: { color: textColor },
+    grid: { color: gridColor }
+  };
+  const baseTooltip = {
+    backgroundColor: tooltipBg,
+    titleColor: '#faf9f6',
+    bodyColor: '#edeae4',
+    borderColor: isDark ? '#4a463d' : '#38352e',
+    borderWidth: 1
+  };
+  const hoverPointer = (e, els) => {
+    if (e.native && e.native.target) {
+      e.native.target.style.cursor = els.length ? 'pointer' : 'default';
+    }
+  };
+
+  // 1. Top 25 by Chapters
+  activeCharts.push(new Chart(document.getElementById('chart-top-chapters'), {
     type: 'bar',
     data: {
       labels: data.top_by_chapters.map(w => trunc(w.title, 34)),
       datasets: [{
         label: 'Chapters',
         data: data.top_by_chapters.map(w => w.value),
-        backgroundColor: '#2c4f7c',
+        backgroundColor: isDark ? '#6c9cd1' : '#2c4f7c',
         borderRadius: 4
       }]
     },
@@ -131,9 +165,11 @@ async function renderAllCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      onHover: hoverPointer,
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...baseTooltip,
           callbacks: {
             title: (items) => data.top_by_chapters[items[0].dataIndex].title,
             afterTitle: (items) => 'Author: ' + data.top_by_chapters[items[0].dataIndex].author
@@ -146,19 +182,19 @@ async function renderAllCharts() {
           window.location.href = '/works/' + encodeURIComponent(w.work_id);
         }
       },
-      scales: { x: { beginAtZero: true } }
+      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
     }
-  });
+  }));
 
-  // 2. Top 25 by Total Word Count (sorted horizontal bar, clickable)
-  new Chart(document.getElementById('chart-top-words'), {
+  // 2. Top 25 by Total Word Count
+  activeCharts.push(new Chart(document.getElementById('chart-top-words'), {
     type: 'bar',
     data: {
       labels: data.top_by_words.map(w => trunc(w.title, 34)),
       datasets: [{
         label: 'Words',
         data: data.top_by_words.map(w => w.value),
-        backgroundColor: '#3d7ea6',
+        backgroundColor: isDark ? '#58a6d4' : '#3d7ea6',
         borderRadius: 4
       }]
     },
@@ -166,9 +202,11 @@ async function renderAllCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      onHover: hoverPointer,
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...baseTooltip,
           callbacks: {
             title: (items) => data.top_by_words[items[0].dataIndex].title,
             afterTitle: (items) => 'Author: ' + data.top_by_words[items[0].dataIndex].author
@@ -181,12 +219,12 @@ async function renderAllCharts() {
           window.location.href = '/works/' + encodeURIComponent(w.work_id);
         }
       },
-      scales: { x: { beginAtZero: true } }
+      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
     }
-  });
+  }));
 
   // 3. Chapter count distribution
-  new Chart(document.getElementById('chart-chapter-dist'), {
+  activeCharts.push(new Chart(document.getElementById('chart-chapter-dist'), {
     type: 'bar',
     data: {
       labels: data.chapter_buckets.map(b => b.label),
@@ -200,40 +238,40 @@ async function renderAllCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
     }
-  });
+  }));
 
   // 4. Word count distribution
-  new Chart(document.getElementById('chart-word-dist'), {
+  activeCharts.push(new Chart(document.getElementById('chart-word-dist'), {
     type: 'bar',
     data: {
       labels: data.word_buckets.map(b => b.label),
       datasets: [{
         label: 'Manifestations',
         data: data.word_buckets.map(b => b.count),
-        backgroundColor: '#d48c28',
+        backgroundColor: '#e09f3e',
         borderRadius: 4
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
     }
-  });
+  }));
 
   // 5. Decades line/area chart
-  new Chart(document.getElementById('chart-decades'), {
+  activeCharts.push(new Chart(document.getElementById('chart-decades'), {
     type: 'line',
     data: {
       labels: data.by_decade.map(b => b.label),
       datasets: [{
         label: 'Works Published',
         data: data.by_decade.map(b => b.count),
-        borderColor: '#2c4f7c',
+        borderColor: isDark ? '#7da6d8' : '#2c4f7c',
         backgroundColor: isDark ? 'rgba(125,166,216,0.22)' : 'rgba(44,79,124,0.15)',
         fill: true,
         tension: 0.25,
@@ -243,46 +281,47 @@ async function renderAllCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
     }
-  });
+  }));
 
-  // 6. Top LCC classes (clickable)
-  new Chart(document.getElementById('chart-lcc'), {
+  // 6. Top LCC classes
+  activeCharts.push(new Chart(document.getElementById('chart-lcc'), {
     type: 'bar',
     data: {
       labels: data.top_lcc.map(b => b.label),
       datasets: [{
         label: 'Works',
         data: data.top_lcc.map(b => b.count),
-        backgroundColor: '#7b5ea7',
+        backgroundColor: isDark ? '#9b7fd1' : '#7b5ea7',
         borderRadius: 4
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      onHover: hoverPointer,
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
       onClick: (_, els) => {
         if (els.length) {
           const code = data.top_lcc[els[0].index].label;
           window.location.href = '/browse?lcc=' + encodeURIComponent(code);
         }
       },
-      scales: { y: { beginAtZero: true } }
+      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
     }
-  });
+  }));
 
-  // 7. Top Wikidata genres (clickable)
-  new Chart(document.getElementById('chart-genres'), {
+  // 7. Top Wikidata genres
+  activeCharts.push(new Chart(document.getElementById('chart-genres'), {
     type: 'bar',
     data: {
       labels: data.top_genres.map(b => trunc(b.label, 24)),
       datasets: [{
         label: 'Works',
         data: data.top_genres.map(b => b.count),
-        backgroundColor: '#b85042',
+        backgroundColor: isDark ? '#d96b5c' : '#b85042',
         borderRadius: 4
       }]
     },
@@ -290,30 +329,38 @@ async function renderAllCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      onHover: hoverPointer,
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
       onClick: (_, els) => {
         if (els.length) {
           const g = data.top_genres[els[0].index].label;
           window.location.href = '/browse?genre=' + encodeURIComponent(g);
         }
       },
-      scales: { x: { beginAtZero: true } }
+      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
     }
-  });
+  }));
 
-  // 8. Languages doughnut (clickable)
-  new Chart(document.getElementById('chart-langs'), {
+  // 8. Languages doughnut
+  activeCharts.push(new Chart(document.getElementById('chart-langs'), {
     type: 'doughnut',
     data: {
       labels: data.top_languages.map(b => b.label),
       datasets: [{
         data: data.top_languages.map(b => b.count),
-        backgroundColor: palette
+        backgroundColor: palette,
+        borderColor: isDark ? '#1e1d1a' : '#ffffff',
+        borderWidth: 2
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      onHover: hoverPointer,
+      plugins: {
+        legend: { labels: { color: textColor } },
+        tooltip: baseTooltip
+      },
       onClick: (_, els) => {
         if (els.length) {
           const lang = data.top_languages[els[0].index].label;
@@ -321,12 +368,12 @@ async function renderAllCharts() {
         }
       }
     }
-  });
+  }));
 
   // 9. Enrichment coverage percentage bar chart
   const c = data.coverage;
   const pct = (num, den) => den > 0 ? Math.round((num * 1000) / den) / 10 : 0;
-  new Chart(document.getElementById('chart-coverage'), {
+  activeCharts.push(new Chart(document.getElementById('chart-coverage'), {
     type: 'bar',
     data: {
       labels: [
@@ -345,7 +392,7 @@ async function renderAllCharts() {
           pct(c.agents_with_wikidata, c.total_agents),
           pct(c.agents_with_gender, c.total_agents)
         ],
-        backgroundColor: ['#2f8f83', '#d48c28', '#2c4f7c', '#7b5ea7', '#5aa469'],
+        backgroundColor: ['#3aa89b', '#e09f3e', '#5b8ec9', '#9378c4', '#5aa469'],
         borderRadius: 4
       }]
     },
@@ -353,9 +400,24 @@ async function renderAllCharts() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { x: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } }
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      scales: {
+        x: { ...axisStyle, beginAtZero: true, max: 100, ticks: { color: textColor, callback: v => v + '%' } },
+        y: axisStyle
+      }
     }
+  }));
+}
+
+async function renderAllCharts() {
+  const resp = await fetch('/api/v1/stats/charts');
+  cachedChartData = await resp.json();
+  buildCharts(cachedChartData);
+}
+
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (cachedChartData) buildCharts(cachedChartData);
   });
 }
 

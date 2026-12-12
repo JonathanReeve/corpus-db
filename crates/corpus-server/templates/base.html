@@ -5,7 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>{% block title %}Corpus-DB v2{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)"/>
   <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js" defer></script>
+  <script defer>
+    function corpusHighlight(root) {
+      if (typeof hljs === 'undefined') return;
+      (root || document).querySelectorAll('pre code[class*="language-"]').forEach((el) => {
+        delete el.dataset.highlighted;
+        hljs.highlightElement(el);
+      });
+    }
+    function copySnippet(btn) {
+      const code = btn.closest('.code-block').querySelector('code');
+      if (!code) return;
+      navigator.clipboard.writeText(code.textContent).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied ✓';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }, 1600);
+      });
+    }
+    document.addEventListener('DOMContentLoaded', () => corpusHighlight(document));
+    document.addEventListener('htmx:afterSwap', (e) => corpusHighlight(e.target));
+  </script>
 </head>
 <body>
   <header class="site-header">

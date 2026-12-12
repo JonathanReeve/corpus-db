@@ -9,7 +9,7 @@
   {% else %}
     <div class="flex-row" style="justify-content: space-between;">
       <h2 style="margin:0;">Top {{ hits.len() }} Passages for <code>{{ query }}</code></h2>
-      <span class="muted">Ranked by BM25 relevance</span>
+      <span class="muted">Ranked by BM25 relevance &middot; {{ elapsed_ms }} ms</span>
     </div>
     <div class="mt-1">
       {% for h in hits %}

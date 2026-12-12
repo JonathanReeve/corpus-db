@@ -28,6 +28,10 @@ pub struct WikidataRecord {
     pub openlibrary_key: Option<String>,
     #[serde(default)]
     pub work_qid: String,
+    #[serde(default)]
+    pub work_label_en: Option<String>,
+    #[serde(default)]
+    pub original_language: Option<String>,
     pub original_pub_year: Option<i32>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -98,22 +102,22 @@ impl WikidataEnricher {
             }
 
             let idx = records.len();
-            if let Some(ref pg) = rec.pg_id
+            records.push(rec);
+            if let Some(pg) = records[idx].pg_id.clone()
                 && !pg.is_empty()
             {
-                by_pg_id.entry(pg.clone()).or_insert(idx);
+                insert_best_work(&mut by_pg_id, pg, idx, &records);
             }
-            if let Some(ref wp) = rec.wikipedia_url
+            if let Some(wp) = records[idx].wikipedia_url.clone()
                 && !wp.is_empty()
             {
-                by_wikipedia_url.entry(normalize_wp_url(wp)).or_insert(idx);
+                insert_best_work(&mut by_wikipedia_url, normalize_wp_url(&wp), idx, &records);
             }
-            if let Some(ref ol) = rec.openlibrary_key
+            if let Some(ol) = records[idx].openlibrary_key.clone()
                 && !ol.is_empty()
             {
-                by_ol_key.entry(normalize_ol_key(ol)).or_insert(idx);
+                insert_best_work(&mut by_ol_key, normalize_ol_key(&ol), idx, &records);
             }
-            records.push(rec);
         }
 
         info!(
@@ -138,23 +142,33 @@ impl WikidataEnricher {
         self.by_pg_id.get(pg_id).map(|&i| &self.records[i])
     }
 
-    /// Multi-key work lookup: direct PG ID (`P2034`/`P629`) → Book Wikipedia URL → Open Library key (`P648`).
+    /// Multi-key work lookup: compares PG ID (`P2034`/`P629`) and Book Wikipedia URL (picking
+    /// the richer canonical Work item over bare Edition items), then falls back to Open Library (`P648`).
     pub fn lookup_work(
         &self,
         pg_id: Option<&str>,
         wikipedia_url: Option<&str>,
         ol_key: Option<&str>,
     ) -> Option<&WikidataRecord> {
-        if let Some(pg) = pg_id
-            && let Some(&i) = self.by_pg_id.get(pg)
-        {
-            return Some(&self.records[i]);
+        let pg_cand = pg_id
+            .and_then(|pg| self.by_pg_id.get(pg))
+            .map(|&i| &self.records[i]);
+        let wp_cand = wikipedia_url
+            .and_then(|wp| self.by_wikipedia_url.get(&normalize_wp_url(wp)))
+            .map(|&i| &self.records[i]);
+
+        match (pg_cand, wp_cand) {
+            (Some(a), Some(b)) => {
+                if work_richness(b) > work_richness(a) {
+                    return Some(b);
+                }
+                return Some(a);
+            }
+            (Some(a), None) => return Some(a),
+            (None, Some(b)) => return Some(b),
+            (None, None) => {}
         }
-        if let Some(wp) = wikipedia_url
-            && let Some(&i) = self.by_wikipedia_url.get(&normalize_wp_url(wp))
-        {
-            return Some(&self.records[i]);
-        }
+
         if let Some(ol) = ol_key
             && let Some(&i) = self.by_ol_key.get(&normalize_ol_key(ol))
         {
@@ -539,6 +553,49 @@ fn normalize_wp_url(url: &str) -> String {
         format!("https://{rest}")
     } else {
         trimmed.to_string()
+    }
+}
+
+fn qid_numeric(qid: &str) -> u64 {
+    qid.strip_prefix('Q')
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(u64::MAX)
+}
+
+/// Score a Wikidata work record so canonical literary Work items (e.g. `Q150827` Frankenstein, 1818,
+/// with genres, Wikipedia sitelink, Open Library key) beat bare Edition/Manifestation items
+/// (e.g. `Q140774041` 2012 or `Q51613242` 1831) when multiple records reference the same PG ID.
+fn work_richness(
+    r: &WikidataRecord,
+) -> (
+    bool,
+    bool,
+    bool,
+    bool,
+    Option<std::cmp::Reverse<i32>>,
+    std::cmp::Reverse<u64>,
+) {
+    (
+        !r.genres.is_empty() || !r.settings.is_empty() || !r.characters.is_empty(),
+        r.wikipedia_url.is_some(),
+        r.openlibrary_key.is_some(),
+        r.viaf_id.is_some(),
+        r.original_pub_year.map(std::cmp::Reverse),
+        std::cmp::Reverse(qid_numeric(&r.work_qid)),
+    )
+}
+
+fn insert_best_work(
+    map: &mut HashMap<String, usize>,
+    key: String,
+    idx: usize,
+    records: &[WikidataRecord],
+) {
+    match map.get(&key).copied() {
+        Some(existing) if work_richness(&records[existing]) >= work_richness(&records[idx]) => {}
+        _ => {
+            map.insert(key, idx);
+        }
     }
 }
 

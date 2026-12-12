@@ -15,26 +15,33 @@
       {% when Some with (y) %} &middot; First published {{ y }}{% when None %}
     {% endmatch %}
   </p>
+  {% match detail.work.description %}
+    {% when Some with (desc) %}
+      {% if !desc.trim().is_empty() %}
+      <p class="work-description">{{ desc }}</p>
+      {% endif %}
+    {% when None %}
+  {% endmatch %}
   <div class="mt-1">
     <span class="badge">Work ID: {{ detail.work.work_id }}</span>
     {% match lang_pill %}
       {% when Some with (lp) %}<a class="badge badge-link" href="{{ lp.href }}">Language: {{ lp.label }}</a>{% when None %}
     {% endmatch %}
     {% match detail.work.wikidata_qid %}
-      {% when Some with (q) %}<a class="badge badge-ok" href="https://www.wikidata.org/wiki/{{ q }}" target="_blank" rel="noopener">Wikidata: {{ q }}</a>{% when None %}
+      {% when Some with (q) %}<a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ q }}" target="_blank" rel="noopener">Wikidata: {{ q }}</a>{% when None %}
     {% endmatch %}
     {% match detail.work.openlibrary_key %}
-      {% when Some with (k) %}<a class="badge badge-ok" href="https://openlibrary.org{{ k }}" target="_blank" rel="noopener">Open Library: {{ k }}</a>{% when None %}
+      {% when Some with (k) %}<a class="badge badge-ok badge-link" href="https://openlibrary.org{{ k }}" target="_blank" rel="noopener">Open Library: {{ k }}</a>{% when None %}
     {% endmatch %}
   </div>
 </section>
 
 <div class="grid-2">
   <div class="card">
-    <h2>Bibliographic Provenance &amp; Clickable Tags</h2>
+    <h2>Bibliographic Provenance &amp; Tags</h2>
     <table>
       <tbody>
-        <tr><th>JSON-LD</th><td><a href="/api/v1/works/{{ detail.work.work_id }}"><code>/api/v1/works/{{ detail.work.work_id }}</code></a></td></tr>
+        <tr><th>JSON-LD <span class="info-tip" tabindex="0" data-tip="Linked Data JSON representation of this Work (send Accept: application/ld+json for Schema.org JSON-LD).">i</span></th><td><a href="/api/v1/works/{{ detail.work.work_id }}"><code>/api/v1/works/{{ detail.work.work_id }}</code></a></td></tr>
         {% for wa in detail.work.agents %}
         <tr>
           <th>Author Metadata</th>
@@ -43,11 +50,12 @@
             {% match wa.agent.birth_year %}{% when Some with (b) %} ({{ b }}–{% match wa.agent.death_year %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}){% when None %}{% endmatch %}
             {% match wa.agent.nationality %}{% when Some with (n) %} &middot; {{ n }}{% when None %}{% endmatch %}
             {% match wa.agent.gender %}{% when Some with (g) %} &middot; {{ g }}{% when None %}{% endmatch %}
+            {% match wa.agent.wikidata_qid %}{% when Some with (aq) %} <a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ aq }}" target="_blank" rel="noopener">{{ aq }}</a>{% when None %}{% endmatch %}
           </td>
         </tr>
         {% endfor %}
         <tr>
-          <th>Subjects, Genres &amp; Settings</th>
+          <th>Subjects, Genres &amp; Settings <span class="info-tip" tabindex="0" data-tip="LCC (Library of Congress Classification), LCSH (Library of Congress Subject Headings), Wikidata genres (P136), and narrative settings (P840).">i</span></th>
           <td>
             {% for p in subject_pills %}
               {% if !p.href.is_empty() %}
@@ -63,12 +71,12 @@
   </div>
 
   <div class="card">
-    <h2>Available Manifestations ({{ detail.manifestations.len() }})</h2>
+    <h2>Available Manifestations ({{ detail.manifestations.len() }}) <span class="info-tip" tabindex="0" data-tip="Concrete editions, translations, or digital files representing this Work in the archive.">i</span></h2>
     <table>
       <thead>
         <tr>
           <th>ID</th>
-          <th>Source</th>
+          <th>Lang</th>
           <th>Quality</th>
           <th>License</th>
           <th>Words / Chapters</th>
@@ -78,7 +86,7 @@
         {% for m in detail.manifestations %}
         <tr>
           <td><code>{{ m.manifestation_id }}</code></td>
-          <td>{{ m.source_id }}</td>
+          <td><a class="badge badge-link" href="/browse?lang={{ m.language }}">{{ m.language }}</a></td>
           <td><span class="badge badge-ok">{{ m.quality_tier.as_str() }}</span></td>
           <td><span class="badge">{{ m.license_spdx }}</span></td>
           <td>{{ m.word_count }} words &middot; {{ m.chapter_count }} chapters</td>
@@ -91,8 +99,8 @@
 
 {% if !toc.is_empty() %}
 <div class="card mt-2">
-  <h2>Structural Table of Contents (<code>{{ primary_manifestation_id }}</code>)</h2>
-  <p class="muted">Paratext (<code>frontmatter</code> / <code>backmatter</code>) is cleanly separated from <code>bodymatter</code> chapters. Full text and chapter JSON are available via API key.</p>
+  <h2>Structural Table of Contents (<code>{{ primary_manifestation_id }}</code>) <span class="info-tip" tabindex="0" data-tip="Frontmatter (title pages, prefaces, dedications, ToC) and backmatter (appendices, footnotes) are separated from bodymatter chapters.">i</span></h2>
+  <p class="muted">Paratext (<code>frontmatter</code> / <code>backmatter</code>) is separated from <code>bodymatter</code> chapters. Full text and chapter JSON are available via API key.</p>
   <table>
     <thead>
       <tr>

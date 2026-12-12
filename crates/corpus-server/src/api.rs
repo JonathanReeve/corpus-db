@@ -354,12 +354,16 @@ pub async fn search_kwic(
 ) -> Result<Json<Vec<SearchHit>>, ApiError> {
     check_anon_rate_limit(&state, &headers)?;
     let snap = state.current_snapshot();
-    let hits = snap.sqlite.search_kwic(
-        &q.q,
-        q.lang.as_deref(),
-        q.limit.unwrap_or(20),
-        q.offset.unwrap_or(0),
-    )?;
+    let raw_q = q.q;
+    let lang = q.lang;
+    let limit = q.limit.unwrap_or(20);
+    let offset = q.offset.unwrap_or(0);
+    let hits = tokio::task::spawn_blocking(move || {
+        snap.sqlite
+            .search_kwic(&raw_q, lang.as_deref(), limit, offset)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("search worker failed: {e}")))??;
     Ok(Json(hits))
 }
 

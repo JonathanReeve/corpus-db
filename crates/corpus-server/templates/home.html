@@ -23,11 +23,11 @@
 <section class="stats-grid">
   <div class="stat-card">
     <div class="stat-value">{{ stats.work_count }}</div>
-    <div class="stat-label">Canonical Works</div>
+    <div class="stat-label">Canonical Works <span class="info-tip" tabindex="0" data-tip="Distinct literary works (grouping alternate editions and translations under one canonical entry).">i</span></div>
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ stats.manifestation_count }}</div>
-    <div class="stat-label">Manifestations</div>
+    <div class="stat-label">Manifestations <span class="info-tip" tabindex="0" data-tip="Individual editions or digital text files (e.g. Project Gutenberg eBooks) belonging to a Work.">i</span></div>
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ stats.agent_count }}</div>
@@ -39,7 +39,7 @@
   </div>
   <div class="stat-card">
     <div class="stat-value">{{ triple_count }}</div>
-    <div class="stat-label">WEMI RDF Quads</div>
+    <div class="stat-label">WEMI RDF Quads <span class="info-tip" tabindex="0" data-tip="Linked-data RDF statements across canonical and source provenance named graphs, queryable via SPARQL.">i</span></div>
   </div>
 </section>
 
@@ -47,7 +47,7 @@
   <div class="card">
     <h2>Search Works by Title or Author</h2>
     <p class="muted">Find works in the catalog by title, author surname, or keyword, then refine by subject, decade, or language.</p>
-    <form action="/browse" method="get" class="mt-1">
+    <form action="/browse" method="get" class="mt-1" onsubmit="const b=this.querySelector('button[type=submit]');b.disabled=true;b.textContent='Searching…';">
       <label for="home-work-q">Title or author</label>
       <div class="flex-row">
         <input id="home-work-q" name="q" type="text" placeholder="e.g. Dickens, Pride and Prejudice, Shelley, Misérables…"/>
@@ -57,9 +57,9 @@
   </div>
 
   <div class="card">
-    <h2>Full Text Search (KWIC)</h2>
-    <p class="muted">Search inside the full text of every book and inspect highlighted Key Word in Context (KWIC) passages.</p>
-    <form action="/search" method="get" class="mt-1">
+    <h2>Full Text Search (KWIC) <span class="info-tip" tabindex="0" data-tip="Key Word in Context: searches inside the full cleaned text of every book and highlights matching passages in context.">i</span></h2>
+    <p class="muted">Search inside the full text of every book and inspect highlighted concordance passages.</p>
+    <form action="/search" method="get" class="mt-1" onsubmit="const b=this.querySelector('button[type=submit]');b.disabled=true;b.textContent='Searching…';">
       <label for="home-kwic-q">Words or quoted phrase</label>
       <div class="flex-row">
         <input id="home-kwic-q" name="q" type="text" placeholder='e.g. "universally acknowledged", Netherfield, whale…'/>

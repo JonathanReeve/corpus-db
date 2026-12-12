@@ -78,6 +78,7 @@ struct SearchTemplate {
     languages: Vec<FacetBucket>,
     hits: Vec<KwicHitView>,
     error_msg: String,
+    elapsed_ms: u128,
 }
 
 #[derive(Template)]
@@ -86,6 +87,7 @@ struct SearchResultsPartial {
     query: String,
     hits: Vec<KwicHitView>,
     error_msg: String,
+    elapsed_ms: u128,
 }
 
 #[derive(Template)]
@@ -275,23 +277,39 @@ pub async fn stats_page(State(state): State<AppState>) -> Result<Html<String>, A
     })
 }
 
-fn run_kwic_search(state: &AppState, q: &str, lang: &str) -> (Vec<KwicHitView>, String) {
-    let trimmed = q.trim();
+async fn run_kwic_search(
+    state: &AppState,
+    q: &str,
+    lang: &str,
+) -> (Vec<KwicHitView>, String, u128) {
+    let trimmed = q.trim().to_string();
     if trimmed.is_empty() {
-        return (Vec::new(), String::new());
+        return (Vec::new(), String::new(), 0);
     }
-    let lang_opt = if lang.trim().is_empty() {
-        None
-    } else {
-        Some(lang.trim())
+    let lang_opt = {
+        let l = lang.trim();
+        if l.is_empty() {
+            None
+        } else {
+            Some(l.to_string())
+        }
     };
     let snap = state.current_snapshot();
-    match snap.sqlite.search_kwic(trimmed, lang_opt, 30, 0) {
-        Ok(hits) => (
+    let started = std::time::Instant::now();
+    let joined = tokio::task::spawn_blocking(move || {
+        snap.sqlite
+            .search_kwic(&trimmed, lang_opt.as_deref(), 30, 0)
+    })
+    .await;
+    let elapsed_ms = started.elapsed().as_millis();
+    match joined {
+        Ok(Ok(hits)) => (
             hits.into_iter().map(search_hit_to_view).collect(),
             String::new(),
+            elapsed_ms,
         ),
-        Err(e) => (Vec::new(), e.to_string()),
+        Ok(Err(e)) => (Vec::new(), e.to_string(), elapsed_ms),
+        Err(e) => (Vec::new(), format!("search worker failed: {e}"), elapsed_ms),
     }
 }
 
@@ -303,13 +321,14 @@ pub async fn search_page(
     let lang = params.lang.unwrap_or_default();
     let snap = state.current_snapshot();
     let languages = snap.sqlite.facets("languages", 30)?;
-    let (hits, error_msg) = run_kwic_search(&state, &query, &lang);
+    let (hits, error_msg, elapsed_ms) = run_kwic_search(&state, &query, &lang).await;
     render_template(SearchTemplate {
         query,
         lang,
         languages,
         hits,
         error_msg,
+        elapsed_ms,
     })
 }
 
@@ -319,11 +338,12 @@ pub async fn partial_search(
 ) -> Result<Html<String>, ApiError> {
     let query = params.q.unwrap_or_default();
     let lang = params.lang.unwrap_or_default();
-    let (hits, error_msg) = run_kwic_search(&state, &query, &lang);
+    let (hits, error_msg, elapsed_ms) = run_kwic_search(&state, &query, &lang).await;
     render_template(SearchResultsPartial {
         query,
         hits,
         error_msg,
+        elapsed_ms,
     })
 }
 
@@ -422,9 +442,16 @@ pub async fn work_page(
     let snap = state.current_snapshot();
     let detail = snap.sqlite.get_work(&work_id)?;
 
-    let (primary_manifestation_id, toc) = if let Some(first) = detail.manifestations.first() {
-        let mdetail = snap.sqlite.get_manifestation(&first.manifestation_id)?;
-        (first.manifestation_id.clone(), mdetail.toc)
+    let primary_mid = detail.work.best_manifestation_id.clone().or_else(|| {
+        detail
+            .manifestations
+            .first()
+            .map(|m| m.manifestation_id.clone())
+    });
+
+    let (primary_manifestation_id, toc) = if let Some(mid) = primary_mid {
+        let mdetail = snap.sqlite.get_manifestation(&mid)?;
+        (mid, mdetail.toc)
     } else {
         (String::new(), Vec::new())
     };

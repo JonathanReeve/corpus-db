@@ -205,14 +205,15 @@ textarea.code-input {
 
 .badge {
   display: inline-block;
-  padding: 0.14rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.76rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: 4px;
+  font-size: 0.77rem;
   font-weight: 600;
   background: var(--badge-bg);
   color: var(--badge-text);
   margin-right: 0.3rem;
-  margin-bottom: 0.2rem;
+  margin-bottom: 0.25rem;
+  line-height: 1.35;
 }
 
 .badge-ok { background: rgba(31,111,67,0.16); color: var(--ok); }
@@ -350,3 +351,163 @@ footer.site-footer {
 .mt-2 { margin-top: 1.5rem; }
 .mb-1 { margin-bottom: 0.75rem; }
 .flex-row { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; }
+
+.loading-banner {
+  display: none;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.8rem 1.1rem;
+  margin-top: 1rem;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: 0.94rem;
+}
+.loading-banner.htmx-request {
+  display: flex;
+  opacity: 1;
+}
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: corpus-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes corpus-spin {
+  to { transform: rotate(360deg); }
+}
+.btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* Info tooltip badge "(i)" */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  margin-left: 0.3rem;
+  vertical-align: middle;
+  cursor: help;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.info-tip:hover,
+.info-tip:focus {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+.info-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 280px;
+  padding: 0.5rem 0.7rem;
+  border-radius: 6px;
+  background: #1c1b18;
+  color: #faf9f6;
+  border: 1px solid #38352e;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  z-index: 50;
+}
+.info-tip:hover::after,
+.info-tip:focus::after {
+  opacity: 1;
+}
+
+/* Work description block */
+.work-description {
+  margin: 0.9rem 0 0;
+  padding: 0.85rem 1.05rem;
+  background: var(--surface-alt);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  max-width: 78ch;
+  font-size: 0.97rem;
+}
+
+/* Single-column syntax-highlighted code snippets with copy buttons */
+.snippet-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  margin-top: 1rem;
+}
+.code-block {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.8rem;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.code-block pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.85rem 1rem;
+}
+.code-block pre code.hljs {
+  background: transparent;
+  padding: 0;
+}
+.copy-btn {
+  padding: 0.22rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.copy-btn.copied {
+  border-color: var(--ok);
+  color: var(--ok);
+}

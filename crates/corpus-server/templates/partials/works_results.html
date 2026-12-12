@@ -14,7 +14,7 @@
           <th>Author(s)</th>
           <th>Year</th>
           <th>Lang</th>
-          <th>Clickable Subjects, Genres &amp; Tags</th>
+          <th>Subjects, Genres &amp; Tags</th>
         </tr>
       </thead>
       <tbody>
@@ -40,7 +40,7 @@
           </td>
           <td>
             {% match w.wikidata_qid %}
-              {% when Some with (q) %}<span class="badge badge-ok">{{ q }}</span>
+              {% when Some with (q) %}<a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ q }}" target="_blank" rel="noopener">{{ q }}</a>
               {% when None %}
             {% endmatch %}
             {% for p in w.pills %}
@@ -56,29 +56,88 @@
 
 <div class="card mt-2">
   <h3>Reproducible Download Snippets</h3>
-  <p class="muted">Copy any snippet below to fetch this exact filtered subcorpus programmatically:</p>
-  <div class="grid-2">
-    <div>
-      <label>Python (<code>requests</code>)</label>
-      <pre>import requests
-r = requests.get("{{ api_url }}")
-works = r.json()["items"]
-# Fetch clean text with your API key:
-headers = {"X-API-Key": "YOUR_KEY"}
+  <p class="muted">Fetch metadata or download the clean full texts of this filtered subcorpus programmatically (get a free API key at <a href="/account">/account</a>):</p>
+  <div class="snippet-stack">
+    <div class="code-block">
+      <div class="code-block-header">
+        <span>Python (<code>requests</code>) — Fetch metadata &amp; save clean full texts</span>
+        <button class="copy-btn" type="button" onclick="copySnippet(this)">Copy</button>
+      </div>
+      <pre><code class="language-python">import os, pathlib, requests
+
+API_KEY = os.environ.get("CORPUS_DB_KEY", "YOUR_KEY")
+headers = {"X-API-Key": API_KEY}
+
+# 1. Fetch this filtered subcorpus
+works = requests.get("{{ api_url }}").json()["items"]
+
+# 2. Download clean plain text for each work's canonical manifestation
+out_dir = pathlib.Path("corpus_texts")
+out_dir.mkdir(exist_ok=True)
 for w in works:
     mid = w["best_manifestation_id"]
-    txt = requests.get(f"{{ base_url }}/api/v1/manifestations/{mid}/text", headers=headers).text</pre>
+    if not mid:
+        continue
+    resp = requests.get(f"{{ base_url }}/api/v1/manifestations/{mid}/text", headers=headers)
+    resp.raise_for_status()
+    fname = f"{mid.replace(':', '_')}.txt"
+    (out_dir / fname).write_text(resp.text, encoding="utf-8")
+    print(f"Saved {fname} ({w['title']})")</code></pre>
     </div>
-    <div>
-      <label>Nushell</label>
-      <pre>http get "{{ api_url }}"
+
+    <div class="code-block">
+      <div class="code-block-header">
+        <span>Nushell — Query subcorpus &amp; save clean full texts</span>
+        <button class="copy-btn" type="button" onclick="copySnippet(this)">Copy</button>
+      </div>
+      <pre><code class="language-bash">let key = ($env.CORPUS_DB_KEY? | default "YOUR_KEY")
+mkdir corpus_texts
+
+http get "{{ api_url }}"
 | get items
-| select work_id title original_pub_year best_manifestation_id</pre>
-      <label class="mt-1">R (<code>httr2</code>)</label>
-      <pre>library(httr2)
-works &lt;- request("{{ api_url }}") |&gt; req_perform() |&gt; resp_body_json()</pre>
-      <label class="mt-1">curl</label>
-      <pre>curl -s "{{ api_url }}" | jq '.items[] | {work_id, title}'</pre>
+| each {|w|
+    let mid = $w.best_manifestation_id
+    http get --headers [X-API-Key $key] $"{{ base_url }}/api/v1/manifestations/($mid)/text"
+    | save -f $"corpus_texts/($mid | str replace ':' '_').txt"
+    $w | select work_id title original_pub_year best_manifestation_id
+}</code></pre>
+    </div>
+
+    <div class="code-block">
+      <div class="code-block-header">
+        <span>R (<code>httr2</code>) — Fetch metadata &amp; save clean full texts</span>
+        <button class="copy-btn" type="button" onclick="copySnippet(this)">Copy</button>
+      </div>
+      <pre><code class="language-r">library(httr2)
+
+api_key &lt;- Sys.getenv("CORPUS_DB_KEY", unset = "YOUR_KEY")
+works &lt;- request("{{ api_url }}") |&gt; req_perform() |&gt; resp_body_json()
+dir.create("corpus_texts", showWarnings = FALSE)
+
+for (w in works$items) {
+  mid &lt;- w$best_manifestation_id
+  if (is.null(mid)) next
+  txt &lt;- request(sprintf("{{ base_url }}/api/v1/manifestations/%s/text", mid)) |&gt;
+    req_headers("X-API-Key" = api_key) |&gt;
+    req_perform() |&gt;
+    resp_body_string()
+  writeLines(txt, file.path("corpus_texts", paste0(gsub(":", "_", mid), ".txt")))
+}</code></pre>
+    </div>
+
+    <div class="code-block">
+      <div class="code-block-header">
+        <span>Shell (<code>curl</code> + <code>jq</code>) — Download clean full texts</span>
+        <button class="copy-btn" type="button" onclick="copySnippet(this)">Copy</button>
+      </div>
+      <pre><code class="language-bash">mkdir -p corpus_texts
+curl -s "{{ api_url }}" \
+  | jq -r '.items[].best_manifestation_id // empty' \
+  | while read -r mid; do
+      curl -s -H "X-API-Key: ${CORPUS_DB_KEY:-YOUR_KEY}" \
+        "{{ base_url }}/api/v1/manifestations/${mid}/text" \
+        -o "corpus_texts/${mid//:/_}.txt"
+    done</code></pre>
     </div>
   </div>
 </div>

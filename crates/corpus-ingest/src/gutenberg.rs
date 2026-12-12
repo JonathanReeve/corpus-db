@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 use corpus_core::rdf::ns;
 use corpus_core::{Agent, LicenseInfo, Subject};
 use oxrdf::{GraphName, NamedNode, Quad, Subject as RdfSubject, Term};
 use oxrdfio::{RdfFormat, RdfParser};
+use regex::Regex;
 use walkdir::WalkDir;
 
 use crate::adapter::{CorpusAdapter, ExtractedText, RawContentKind, RawRecord, SourceMetadata};
@@ -242,7 +244,10 @@ impl CorpusAdapter for GutenbergAdapter {
         }
 
         let license = rights.as_deref().and_then(LicenseInfo::from_pg_rights);
-        let title = title.unwrap_or_else(|| format!("Untitled PG #{}", raw.record_id));
+        let title = title
+            .map(|t| clean_marc_title(&t))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("Untitled PG #{}", raw.record_id));
         let final_description = description.or(marc520);
 
         Ok(SourceMetadata {
@@ -397,4 +402,38 @@ pub fn extract_wikipedia_url(input: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Strip MARC21 subfield delimiters (`: $b`, `; $b`, `/ $c`, `$a`, `$n`, `$p`, `$h`) and
+/// embedded newlines from Project Gutenberg RDF titles while preserving currency amounts like `$30,000`.
+pub fn clean_marc_title(raw: &str) -> String {
+    static COLON_SUB_RE: OnceLock<Regex> = OnceLock::new();
+    static SEMI_SUB_RE: OnceLock<Regex> = OnceLock::new();
+    static SLASH_C_RE: OnceLock<Regex> = OnceLock::new();
+    static GENERIC_SUB_RE: OnceLock<Regex> = OnceLock::new();
+
+    let colon_re =
+        COLON_SUB_RE.get_or_init(|| Regex::new(r"\s*:\s*\$[a-z]\s+").expect("valid regex"));
+    let semi_re =
+        SEMI_SUB_RE.get_or_init(|| Regex::new(r"\s*;\s*\$[a-z]\s+").expect("valid regex"));
+    let slash_c_re =
+        SLASH_C_RE.get_or_init(|| Regex::new(r"\s*/\s*\$c\b.*$").expect("valid regex"));
+    let generic_re = GENERIC_SUB_RE
+        .get_or_init(|| Regex::new(r"(?:^|\s)\$[a-z](?:\s+|$)").expect("valid regex"));
+
+    // Flatten embedded CR/LF lines into clean spaces
+    let single_line = raw
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let s = slash_c_re.replace(&single_line, "");
+    let s = colon_re.replace_all(&s, ": ");
+    let s = semi_re.replace_all(&s, "; ");
+    let s = generic_re.replace_all(&s, " ");
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }

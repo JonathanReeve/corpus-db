@@ -72,8 +72,9 @@ struct PreparedRecord {
 struct CanonicalWorkTracker {
     best_manifestation_id: String,
     best_title: String,
+    best_language: String,
     best_quality_rank: i32,
-    best_score: (bool, i32, i64, i64),
+    best_score: (bool, bool, bool, i32, i64, i64),
     total_downloads: i64,
 }
 
@@ -299,14 +300,26 @@ pub fn build_snapshot(
                     format!("w:{manifestation_id}")
                 };
 
-                // Canonical edition score: complete > partial volume, higher quality > lower, more words > fewer, more downloads > fewer.
+                // Canonical edition score:
+                // 1. Matches the Work's original language (Wikidata P407) so translations don't hijack Work titles
+                // 2. Complete edition beats partial single-volume splits ("Volume 1 of 3")
+                // 3. Substantial text (>= 500 words) beats tiny stubs
+                // 4. Higher markup quality tier (DP HTML5 > Legacy HTML > Plain text)
+                // 5. Higher downloads (canonical PG edition beats obscure duplicates)
+                // 6. Higher word count as final tie-breaker
+                let matches_orig_lang = matched_wd
+                    .and_then(|w| w.original_language.as_deref())
+                    .is_some_and(|orig| rec.meta.language.eq_ignore_ascii_case(orig));
                 let is_complete = !is_partial_volume_title(&rec.meta.title);
+                let has_substantial_text = rec.extracted.word_count >= 500;
                 let quality_rank = rec.extracted.quality_tier.rank();
                 let cand_score = (
+                    matches_orig_lang,
                     is_complete,
+                    has_substantial_text,
                     quality_rank,
-                    rec.extracted.word_count,
                     rec.meta.downloads,
+                    rec.extracted.word_count,
                 );
 
                 let tracker = work_trackers
@@ -317,12 +330,14 @@ pub fn build_snapshot(
                             t.best_score = cand_score;
                             t.best_manifestation_id = manifestation_id.clone();
                             t.best_title = rec.meta.title.clone();
+                            t.best_language = rec.meta.language.clone();
                             t.best_quality_rank = quality_rank;
                         }
                     })
                     .or_insert_with(|| CanonicalWorkTracker {
                         best_manifestation_id: manifestation_id.clone(),
                         best_title: rec.meta.title.clone(),
+                        best_language: rec.meta.language.clone(),
                         best_quality_rank: quality_rank,
                         best_score: cand_score,
                         total_downloads: rec.meta.downloads,
@@ -336,7 +351,7 @@ pub fn build_snapshot(
                     wikidata_qid: rec.meta.wikidata_qid.clone(),
                     openlibrary_key: rec.meta.openlibrary_key.clone(),
                     viaf_id: None,
-                    primary_language: Some(rec.meta.language.clone()),
+                    primary_language: Some(tracker.best_language.clone()),
                     description: rec.meta.description.clone(),
                     best_manifestation_id: Some(tracker.best_manifestation_id.clone()),
                     best_quality_rank: tracker.best_quality_rank,
