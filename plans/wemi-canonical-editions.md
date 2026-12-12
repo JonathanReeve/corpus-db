@@ -68,3 +68,18 @@ When multiple manifestations belong to the same `(Work, Expression/language)`:
 - `GET /api/v1/works` already exposes `best_manifestation_id` pointing to the canonical edition.
 - Add `?canonical_only=true` (default for subcorpus downloads) and `?exclude_partial_volumes=true` filters.
 - Track `is_partial_volume` and `part_label` on `manifestations` and emit `cdb:canonicalManifestation` in `<urn:corpus:canonical>`.
+
+---
+
+## 4. Provenance-Attributed Publication Dates & Confidence Tiers
+
+Never conflate a curated first-edition date with a heuristic estimate. Every publication date assertion should carry explicit **source provenance**, **confidence tier**, and optional **evidence** (modeled in SQLite as `work_date_assertions(work_id, year, year_earliest, year_latest, source, confidence, evidence_manifestation_id, evidence_snippet)` and materialized in `<urn:corpus:canonical>` via `cdb:DateAssertion` nodes):
+
+| Priority / Confidence | Source (`pub_year_source`) | Notes |
+|---|---|---|
+| **High (`authoritative`)** | `curated_corpus` (ELTeC, DraCor, Standard Ebooks, Wright, TCP), `wikidata_p577`, `openlibrary_first_publish_date` *(author-verified)* | Direct scholarly / bibliographic authority records. |
+| **High–Medium (`reference_extracted`)** | **In-corpus reference works & bibliographies** (e.g., *Encyclopædia Britannica 11th ed.*, *A Short Biographical Dictionary of English Literature*, *Cambridge History of English and American Literature*, *Library of the World's Best Literature*, *Dictionary of National Biography*) | Mined directly from reference texts already hosted inside Corpus-DB, preserving exact `evidence_manifestation_id` + citation snippet as RDF provenance (`cdb:derivedFrom`). |
+| **Medium (`inferred_edition`)** | `openlibrary_min_edition` (`MIN(edition.publish_date)` across author-verified editions), `pg_marc520`, `pg_frontmatter_imprint` (title page / copyright / Roman-numeral imprint) | Explicitly labeled as earliest known edition or print-edition date (may reflect a later reprint rather than first publication); sanity-checked against `author.birth_year + 12`. |
+| **Low (`lifespan_bound`)** | `author_lifespan` (`birth_year + 15 ..= death_year`) | Stored strictly as `[pub_year_earliest, pub_year_latest]` bounds—never conflated with an exact `original_pub_year`. |
+
+Researchers can then query e.g. `?year_min=1850&year_max=1899&date_confidence=high` for strict chronological studies, or include `medium` dates for maximal recall with transparent provenance.

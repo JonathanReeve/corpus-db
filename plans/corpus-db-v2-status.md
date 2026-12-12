@@ -94,6 +94,9 @@ nix flake check --print-build-logs
   - Anchor non-Wikidata works to author-verified Open Library Work Keys (`ol:OL...W`) and author+base-title + MinHash clusters to prevent false merges.
   - Mine `corpora/open-library/ol/ol_dump_editions_latest.txt.gz` for direct PG → OL Work links.
   - Persist explicit `is_partial_volume` / `part_label` columns on `manifestations` and expose `?exclude_partial_volumes=true` / canonical-first default sorting in `/api/v1/works`.
+- [ ] **Provenance-attributed publication dates & confidence tiers** (see [wemi-canonical-editions.md](wemi-canonical-editions.md) §4):
+  - Track `pub_year_source` + `pub_year_confidence` (`authoritative`, `reference_extracted`, `inferred_edition`, `lifespan_bound`) across SQLite & RDF `cdb:DateAssertion`.
+  - Compute `MIN(edition.publish_date)` from `ol_dump_editions_latest.txt.gz` (labeled `openlibrary_min_edition`), extract title-page/copyright dates from `frontmatter` (labeled `pg_frontmatter_imprint`), and mine literary bibliographies/encyclopedias already inside our own PG corpus (*Britannica 11th ed.*, Cousin's *Biographical Dictionary of English Literature*, *Cambridge History of English & American Literature*) with exact `cdb:derivedFrom` manifestation provenance!
 - [ ] Optional: wire `nu_plugin_corpusdb` into `flake.nix` as an optional package output (`packages.nu_plugin_corpusdb`).
 
 ### Phase 7 — Multi-Corpus Expansion (`CorpusAdapter` implementations)
