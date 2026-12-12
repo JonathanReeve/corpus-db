@@ -47,8 +47,11 @@ GRAPH <urn:corpus:canonical> {
 
 ### Should Wikidata Be the Canonical Work Anchor?
 **Yes — as Tier 1 anchor, with clean fallbacks:**
-1. **Tier 1 — Wikidata QID (`wd:Q...`):** Best canonical anchor for major literary works (connects PG `P2034`, Standard Ebooks, DraCor, ELTeC, VIAF, LCNAF, original publication date, settings, characters).
-2. **Tier 2 — Open Library Work Key (`ol:OL...W`):** Great fallback for the ~60% of PG works that lack a Wikidata `P2034` link (remember: our 1,000-book benchmark matched **80.9%** of PG books to Open Library vs **38.2%** to Wikidata!).
+1. **Tier 1 — Wikidata QID (`wd:Q...`):** Best canonical anchor for major literary works (connects PG `P2034`, edition-level `P629`, PG's embedded book Wikipedia URLs, Standard Ebooks, DraCor, ELTeC, VIAF, LCNAF, original publication date, settings, characters).
+2. **Tier 2 — Author-Verified Open Library Work Key (`ol:OL...W`):** Essential fallback for the ~85–95% of mid-catalog PG works without Wikipedia/Wikidata articles.
+   - **Critical precision safeguard:** Because `ol_dump_works_latest.txt.gz` stores only `/authors/OL...A` IDs (not author names), title-only OL matching can mis-match ambiguous/reused titles (*The Lost Continent*, *The Golden Road*, *The Republic*, *The Last Rose of Summer*).
+   - Download Open Library's `ol_dump_authors_latest.txt.gz` (~250 MB) to map `/authors/OL...A` → author surname & birth/death years, and require **author surname agreement** (plus `first_publish_date >= author.birth_year + 10` sanity check when available) before accepting an OL title match OR bridging `OL key → Wikidata P648`.
+   - Also mine `ol_dump_editions_latest.txt.gz` for deterministic `gutenberg` source records pointing directly to `/works/OL...W`.
 3. **Tier 3 — Normalized Author + Base-Title Cluster (`w:pg:...`):** Strip volume/edition qualifiers (`Vol. 1`, `Volume II`, `Part 1`, `Book 1`, `Tome I`, `Complete`, `Illustrated`, `— Complete`) from titles + match canonical author + verify via **MinHash shingling** so translations/distinct works are never wrongly merged.
 
 ---

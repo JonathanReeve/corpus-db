@@ -89,8 +89,9 @@ nix flake check --print-build-logs
 
 ### Short-Term Enhancements (Post-v2.0 / Pre-Phase 7)
 - [ ] Add `--partial` and `--link-dest=/var/lib/corpus-db/releases/current` to `corpus-db publish` so incremental snapshot updates hardlink unchanged zstd blobs instead of re-uploading ~35 GB.
-- [ ] Full **Work Reconciliation & Canonical Edition Selection** (see [wemi-canonical-editions.md](wemi-canonical-editions.md)):
-  - Anchor works without Wikidata QIDs to Open Library Work Keys (`ol:OL...W`) with author-last-name + MinHash verification to prevent false merges on generic titles.
+- [ ] Full **Work Reconciliation, Author-Verified OL Matching & Canonical Edition Selection** (see [wemi-canonical-editions.md](wemi-canonical-editions.md)):
+  - Download `ol_dump_authors_latest.txt.gz` (~250 MB) and require **author surname match + birth-year sanity check** before accepting any Open Library title match or bridging `OL key → Wikidata P648` (eliminates false matches on ambiguous titles like *The Lost Continent*, *The Golden Road*, *The Republic*).
+  - Anchor non-Wikidata works to author-verified Open Library Work Keys (`ol:OL...W`) and author+base-title + MinHash clusters to prevent false merges.
   - Mine `corpora/open-library/ol/ol_dump_editions_latest.txt.gz` for direct PG → OL Work links.
   - Persist explicit `is_partial_volume` / `part_label` columns on `manifestations` and expose `?exclude_partial_volumes=true` / canonical-first default sorting in `/api/v1/works`.
 - [ ] Optional: wire `nu_plugin_corpusdb` into `flake.nix` as an optional package output (`packages.nu_plugin_corpusdb`).
