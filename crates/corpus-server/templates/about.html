@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}About &amp; History — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>About Corpus-DB</h1>
+  <p class="lead">
+    A scriptable database and API for plain-text and structured literary archives, built for digital humanities
+    and computational literary analysis since 2017.
+  </p>
+</section>
+
+<section class="card">
+  <h2>Why This Project Exists</h2>
+  <p>
+    This project started to scratch an itch: I wanted to download all the Charles Dickens novels, clean them of
+    paratext and legal boilerplate, organize them according to year of publication, and generally make them easier
+    to analyze computationally. I then wanted to gather the biggest plain-text corpus of British novels I could,
+    and augment the metadata however I could, using public domain sources.
+  </p>
+  <p>
+    I turned this into an API so that my students in <em>Introduction to Computational Literary Analysis</em>
+    (which I taught for five years at UC-Berkeley and Columbia) could easily make corpora without having to spend
+    half the semester cleaning and organizing text files, and so that other members of my lab, the
+    <strong>Literary Modeling and Visualization Lab</strong> of the
+    <strong>Group for Experimental Methods in the Humanities</strong> at Columbia University, could better wrangle texts.
+  </p>
+  <p class="muted">
+    — Jonathan Reeve, Creator &middot;
+    <a href="https://github.com/JonathanReeve/corpus-db" target="_blank" rel="noopener">github.com/JonathanReeve/corpus-db</a>
+  </p>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="card">
+    <h2>Project History, Publications &amp; Awards</h2>
+    <ul class="timeline">
+      <li>
+        <div class="timeline-date">2026 — Corpus-DB v2</div>
+        <strong>Pure Rust + NixOS Architecture</strong><br/>
+        Rebuilt around immutable versioned snapshots combining Oxigraph (LRM/BIBFRAME WEMI RDF quads),
+        SQLite + FTS5 BM25/KWIC search, content-addressed zstd text blobs, Apache Parquet bulk exports,
+        Wikidata &amp; Open Library enrichment, and researcher-friendly ORCID/GitHub API keys.
+      </li>
+      <li>
+        <div class="timeline-date">August 2020 — Publication (Abstract)</div>
+        <a href="https://dh2020.adho.org/wp-content/uploads/2020/07/604_CorpusDBaScriptableTextualCorpusDatabaseforCulturalAnalytics.html" target="_blank" rel="noopener">
+          <strong>Corpus-DB: a Scriptable Textual Corpus Database for Cultural Analytics</strong>
+        </a><br/>
+        <span class="muted">DH2020 (Alliance of Digital Humanities Organizations)</span>
+      </li>
+      <li>
+        <div class="timeline-date">July 2020 — Conference Talk</div>
+        <a href="https://dh2020.adho.org/wp-content/uploads/2020/07/604_CorpusDBaScriptableTextualCorpusDatabaseforCulturalAnalytics.html" target="_blank" rel="noopener">
+          <strong>Corpus-DB: a Scriptable Textual Corpus Database for Cultural Analytics</strong>
+        </a><br/>
+        <span class="muted">Presented at DH2020</span>
+      </li>
+      <li>
+        <div class="timeline-date">January 2018 — Award</div>
+        <strong>Micro-grant awarded</strong><br/>
+        <a href="https://nycdh.org/" target="_blank" rel="noopener">NYC-DH (New York City Digital Humanities)</a>
+      </li>
+      <li>
+        <div class="timeline-date">October 2017 — Award</div>
+        <a href="https://nycdh.org/groups/nycdh-announcements-71439400/forum/topic/2017-nycdh-graduate-student-project-award-recipients/" target="_blank" rel="noopener">
+          <strong>Winner, 2017 NYCDH Graduate Student Project Award</strong>
+        </a><br/>
+        <span class="muted">NYC-DH</span>
+      </li>
+      <li>
+        <div class="timeline-date">September 2017 — Award</div>
+        <strong>2017 Digital Centers Internship</strong><br/>
+        <span class="muted">Columbia University Libraries</span>
+      </li>
+      <li>
+        <div class="timeline-date">March 2017 — Project Founded</div>
+        <strong>Corpus-DB Launched</strong><br/>
+        <span class="muted">Initial database and REST API for plain-text literary archives</span>
+      </li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>How Corpus-DB v2 Models Texts</h2>
+    <ul>
+      <li><strong>Dual-Layer Archival Preservation:</strong> Original source markup is preserved alongside boilerplate-stripped semantic HTML5, clean plain text, and structural chapter/paratext JSON.</li>
+      <li><strong>Paratext Separated, Never Deleted:</strong> Legal headers and footers are stripped, while prefaces, dedications, tables of contents, epilogues, and footnotes are isolated as <code>frontmatter</code> and <code>backmatter</code>.</li>
+      <li><strong>WEMI Bibliographic Graph:</strong> Works, Expressions, and Manifestations are modeled in LRM/BIBFRAME RDF across named provenance graphs (Project Gutenberg, Wikidata, Open Library), preferring complete canonical editions over split volumes.</li>
+      <li><strong>Open Scholarship, Anti-LLM-Scraping:</strong> Metadata, facets, charts, and KWIC concordance snippets are open to all; full-text downloads and SPARQL use free ORCID/GitHub researcher keys with fair daily download budgets.</li>
+    </ul>
+    <div class="flex-row mt-2">
+      <a class="btn" href="/browse">Open Subcorpus Builder</a>
+      <a class="btn btn-secondary" href="/stats">Explore Stats</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -4,11 +4,17 @@
 
 {% block content %}
 <h1>Interactive Subcorpus Builder</h1>
-<p class="muted">Filter works by author, Library of Congress class, subject, decade, language, genre, setting, or markup quality. Matching results and ready-to-run code snippets update live.</p>
+<p class="muted">
+  Filter works by keyword, author, Library of Congress class, LCSH subject, genre, narrative setting, decade,
+  language, or markup quality. Click any subject, genre, or author pill to pivot your filter, and copy
+  ready-to-run code snippets below.
+</p>
 
 <div class="card mt-1">
   <form
     id="subcorpus-form"
+    action="/browse"
+    method="get"
     hx-get="/partials/works"
     hx-target="#works-results"
     hx-trigger="change, submit, keyup changed delay:300ms from:input"
@@ -16,12 +22,16 @@
   >
     <div class="filter-grid">
       <div>
+        <label for="f-q">Title or Author</label>
+        <input id="f-q" name="q" value="{{ q }}" placeholder="e.g. Dickens, Pride…"/>
+      </div>
+      <div>
         <label for="f-author">Author</label>
         <input id="f-author" name="author" value="{{ author }}" placeholder="e.g. Austen"/>
       </div>
       <div>
         <label for="f-title">Title</label>
-        <input id="f-title" name="title" value="{{ title }}" placeholder="e.g. Pride"/>
+        <input id="f-title" name="title" value="{{ title }}" placeholder="e.g. Frankenstein"/>
       </div>
       <div>
         <label for="f-lcc">LCC Prefix</label>
@@ -33,7 +43,7 @@
       </div>
       <div>
         <label for="f-genre">Genre (Wikidata)</label>
-        <input id="f-genre" name="genre" value="{{ genre }}" placeholder="e.g. satire"/>
+        <input id="f-genre" name="genre" value="{{ genre }}" placeholder="e.g. psychological fiction"/>
       </div>
       <div>
         <label for="f-setting">Setting</label>

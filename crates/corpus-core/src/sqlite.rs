@@ -7,9 +7,10 @@ use rusqlite::{OpenFlags, OptionalExtension, params, types::Value};
 
 use crate::error::{CoreError, CoreResult};
 use crate::model::{
-    Agent, Expression, FacetBucket, LicenseCategory, Manifestation, ManifestationBlobs,
-    ManifestationDetail, MarkupFormat, Page, QualityTier, SearchHit, SegmentDivision, SegmentKind,
-    SegmentSummary, SnapshotStats, Subject, Work, WorkAgent, WorkDetail, WorksFilter,
+    Agent, CorpusCharts, EnrichmentCoverage, Expression, FacetBucket, LabeledCount,
+    LicenseCategory, Manifestation, ManifestationBlobs, ManifestationDetail, MarkupFormat, Page,
+    QualityTier, SearchHit, SegmentDivision, SegmentKind, SegmentSummary, SnapshotStats, Subject,
+    Work, WorkAgent, WorkDetail, WorkMetric, WorksFilter,
 };
 
 pub const CORPUS_INDEX_SCHEMA: &str = include_str!("../../../migrations/corpus_index.sql");
@@ -307,6 +308,17 @@ impl SqliteIndex {
         let limit = filter.limit.unwrap_or(25).clamp(1, 100);
         let mut where_clauses: Vec<String> = Vec::new();
         let mut values: Vec<Value> = Vec::new();
+
+        if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            where_clauses.push(
+                "(w.title LIKE ? OR EXISTS (SELECT 1 FROM work_agents wa JOIN agents a ON a.agent_id = wa.agent_id WHERE wa.work_id = w.work_id AND (a.name LIKE ? OR a.sort_name LIKE ?)))"
+                    .to_string(),
+            );
+            let pat = format!("%{q}%");
+            values.push(Value::Text(pat.clone()));
+            values.push(Value::Text(pat.clone()));
+            values.push(Value::Text(pat));
+        }
 
         if let Some(author) = filter
             .author
@@ -771,6 +783,211 @@ impl SqliteIndex {
             manifestation_count,
             agent_count,
             total_words,
+        })
+    }
+
+    /// Compute rich aggregated statistics & rankings for the `/stats` visualization dashboard.
+    pub fn compute_charts(&self) -> CoreResult<CorpusCharts> {
+        let conn = self.pool.get()?;
+
+        let query_metrics = |order_col: &str| -> CoreResult<Vec<WorkMetric>> {
+            let sql = format!(
+                "SELECT w.work_id, m.manifestation_id, w.title,
+                        COALESCE((SELECT GROUP_CONCAT(a.name, '; ')
+                                  FROM work_agents wa JOIN agents a ON a.agent_id = wa.agent_id
+                                  WHERE wa.work_id = w.work_id AND wa.role = 'creator'), 'Unknown') AS author,
+                        m.{order_col}
+                 FROM works w
+                 JOIN manifestations m ON m.manifestation_id = w.best_manifestation_id
+                 WHERE m.{order_col} > 0
+                 ORDER BY m.{order_col} DESC, w.work_id ASC
+                 LIMIT 25"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(WorkMetric {
+                        work_id: r.get(0)?,
+                        manifestation_id: r.get(1)?,
+                        title: r.get(2)?,
+                        author: r.get(3)?,
+                        value: r.get(4)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        };
+
+        let top_by_chapters = query_metrics("chapter_count")?;
+        let top_by_words = query_metrics("word_count")?;
+
+        let chapter_buckets = {
+            let mut stmt = conn.prepare(
+                "SELECT bucket, COUNT(*) FROM (
+                    SELECT CASE
+                        WHEN chapter_count <= 1 THEN '1 (Single)'
+                        WHEN chapter_count <= 5 THEN '2–5'
+                        WHEN chapter_count <= 15 THEN '6–15'
+                        WHEN chapter_count <= 30 THEN '16–30'
+                        WHEN chapter_count <= 60 THEN '31–60'
+                        WHEN chapter_count <= 100 THEN '61–100'
+                        ELSE '100+'
+                    END AS bucket,
+                    CASE
+                        WHEN chapter_count <= 1 THEN 1
+                        WHEN chapter_count <= 5 THEN 2
+                        WHEN chapter_count <= 15 THEN 3
+                        WHEN chapter_count <= 30 THEN 4
+                        WHEN chapter_count <= 60 THEN 5
+                        WHEN chapter_count <= 100 THEN 6
+                        ELSE 7
+                    END AS ord
+                    FROM manifestations
+                 ) GROUP BY bucket, ord ORDER BY ord ASC",
+            )?;
+            stmt.query_map([], |r| {
+                Ok(LabeledCount {
+                    label: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
+
+        let word_buckets = {
+            let mut stmt = conn.prepare(
+                "SELECT bucket, COUNT(*) FROM (
+                    SELECT CASE
+                        WHEN word_count < 10000 THEN '<10k (Short)'
+                        WHEN word_count < 40000 THEN '10k–40k (Novella)'
+                        WHEN word_count < 100000 THEN '40k–100k (Novel)'
+                        WHEN word_count < 200000 THEN '100k–200k (Long Novel)'
+                        ELSE '200k+ (Epic / Omnibus)'
+                    END AS bucket,
+                    CASE
+                        WHEN word_count < 10000 THEN 1
+                        WHEN word_count < 40000 THEN 2
+                        WHEN word_count < 100000 THEN 3
+                        WHEN word_count < 200000 THEN 4
+                        ELSE 5
+                    END AS ord
+                    FROM manifestations
+                 ) GROUP BY bucket, ord ORDER BY ord ASC",
+            )?;
+            stmt.query_map([], |r| {
+                Ok(LabeledCount {
+                    label: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
+
+        let by_decade = {
+            let mut stmt = conn.prepare(
+                "SELECT (original_pub_year / 10) * 10 AS dec, COUNT(*)
+                 FROM works
+                 WHERE original_pub_year BETWEEN 1600 AND 1939
+                 GROUP BY dec
+                 ORDER BY dec ASC",
+            )?;
+            stmt.query_map([], |r| {
+                let dec: i64 = r.get(0)?;
+                Ok(LabeledCount {
+                    label: format!("{dec}s"),
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
+
+        let simple_facet = |sql: &str| -> CoreResult<Vec<LabeledCount>> {
+            let mut stmt = conn.prepare(sql)?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(LabeledCount {
+                        label: r.get(0)?,
+                        count: r.get(1)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        };
+
+        let top_languages = simple_facet(
+            "SELECT language, COUNT(*) AS c FROM manifestations GROUP BY language ORDER BY c DESC LIMIT 12",
+        )?;
+        let top_lcc = simple_facet(
+            "SELECT SUBSTR(value, 1, 2) AS cls, COUNT(DISTINCT work_id) AS c
+             FROM work_subjects WHERE scheme = 'lcc' AND LENGTH(TRIM(value)) >= 1
+             GROUP BY cls ORDER BY c DESC LIMIT 15",
+        )?;
+        let top_genres = simple_facet(
+            "SELECT value, COUNT(DISTINCT work_id) AS c
+             FROM work_subjects WHERE scheme = 'genre'
+             GROUP BY value ORDER BY c DESC LIMIT 15",
+        )?;
+        let quality_tiers = simple_facet(
+            "SELECT quality_tier, COUNT(*) AS c FROM manifestations GROUP BY quality_tier ORDER BY c DESC",
+        )?;
+        let author_genders = simple_facet(
+            "SELECT COALESCE(gender, 'unknown') AS g, COUNT(*) AS c
+             FROM agents GROUP BY g ORDER BY c DESC LIMIT 8",
+        )?;
+
+        let (total_works, with_openlibrary, with_wikidata, with_pub_year): (i64, i64, i64, i64) =
+            conn.query_row(
+                "SELECT COUNT(*),
+                        SUM(CASE WHEN openlibrary_key IS NOT NULL THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN wikidata_qid IS NOT NULL THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN original_pub_year IS NOT NULL THEN 1 ELSE 0 END)
+                 FROM works",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                        r.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                        r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                    ))
+                },
+            )?;
+        let (total_agents, agents_with_wikidata, agents_with_gender): (i64, i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*),
+                        SUM(CASE WHEN wikidata_qid IS NOT NULL THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN gender IS NOT NULL THEN 1 ELSE 0 END)
+                 FROM agents",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                        r.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                    ))
+                },
+            )?;
+
+        Ok(CorpusCharts {
+            top_by_chapters,
+            chapter_buckets,
+            top_by_words,
+            word_buckets,
+            by_decade,
+            top_languages,
+            top_lcc,
+            top_genres,
+            quality_tiers,
+            author_genders,
+            coverage: EnrichmentCoverage {
+                total_works,
+                with_openlibrary,
+                with_wikidata,
+                with_pub_year,
+                total_agents,
+                agents_with_wikidata,
+                agents_with_gender,
+            },
         })
     }
 

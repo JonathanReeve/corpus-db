@@ -3,7 +3,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
-use corpus_core::{FacetBucket, SegmentSummary, SnapshotStats, Work, WorkDetail, WorksFilter};
+use corpus_core::{
+    FacetBucket, SearchHit, SegmentSummary, SnapshotStats, Subject, Work, WorkDetail, WorksFilter,
+};
+use serde::Deserialize;
 
 use crate::auth::{ApiKeyRecord, DailyUsage, UserRecord};
 use crate::error::ApiError;
@@ -11,6 +14,43 @@ use crate::oauth::current_session_user;
 use crate::state::AppState;
 
 const STYLE_CSS: &str = include_str!("../static/style.css");
+
+pub struct PillView {
+    pub label: String,
+    pub href: String,
+}
+
+pub struct AuthorPillView {
+    pub name: String,
+    pub role: String,
+    pub href: String,
+}
+
+pub struct WorkRowView {
+    pub work_id: String,
+    pub title: String,
+    pub original_pub_year: Option<i32>,
+    pub wikidata_qid: Option<String>,
+    pub lang_pill: Option<PillView>,
+    pub authors: Vec<AuthorPillView>,
+    pub pills: Vec<PillView>,
+}
+
+pub struct KwicHitView {
+    pub manifestation_id: String,
+    pub work_id: String,
+    pub title: String,
+    pub authors: String,
+    pub language: String,
+    pub quality_tier: String,
+    pub snippet_html: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SearchPageQuery {
+    pub q: Option<String>,
+    pub lang: Option<String>,
+}
 
 #[derive(Template)]
 #[template(path = "home.html")]
@@ -20,8 +60,38 @@ struct HomeTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "about.html")]
+struct AboutTemplate;
+
+#[derive(Template)]
+#[template(path = "stats.html")]
+struct StatsTemplate {
+    stats: SnapshotStats,
+    triple_count: u64,
+}
+
+#[derive(Template)]
+#[template(path = "search.html")]
+struct SearchTemplate {
+    query: String,
+    lang: String,
+    languages: Vec<FacetBucket>,
+    hits: Vec<KwicHitView>,
+    error_msg: String,
+}
+
+#[derive(Template)]
+#[template(path = "partials/search_results.html")]
+struct SearchResultsPartial {
+    query: String,
+    hits: Vec<KwicHitView>,
+    error_msg: String,
+}
+
+#[derive(Template)]
 #[template(path = "browse.html")]
 struct BrowseTemplate {
+    q: String,
     author: String,
     title: String,
     lcc: String,
@@ -33,7 +103,7 @@ struct BrowseTemplate {
     year_max: String,
     quality: String,
     languages: Vec<FacetBucket>,
-    works: Vec<Work>,
+    works: Vec<WorkRowView>,
     total_estimate: i64,
     api_url: String,
     base_url: String,
@@ -42,7 +112,7 @@ struct BrowseTemplate {
 #[derive(Template)]
 #[template(path = "partials/works_results.html")]
 struct WorksResultsPartial {
-    works: Vec<Work>,
+    works: Vec<WorkRowView>,
     total_estimate: i64,
     api_url: String,
     base_url: String,
@@ -54,6 +124,9 @@ struct WorkTemplate {
     detail: WorkDetail,
     primary_manifestation_id: String,
     toc: Vec<SegmentSummary>,
+    author_pills: Vec<AuthorPillView>,
+    lang_pill: Option<PillView>,
+    subject_pills: Vec<PillView>,
 }
 
 #[derive(Template)]
@@ -73,6 +146,89 @@ fn render_template<T: Template>(tmpl: T) -> Result<Html<String>, ApiError> {
     tmpl.render()
         .map(Html)
         .map_err(|e| ApiError::internal(format!("template render error: {e}")))
+}
+
+fn subject_to_pill(s: &Subject) -> PillView {
+    let enc = urlencoding::encode(&s.value);
+    let href = match s.scheme.as_str() {
+        "lcc" => format!("/browse?lcc={enc}"),
+        "lcsh" => format!("/browse?lcsh={enc}"),
+        "genre" => format!("/browse?genre={enc}"),
+        "setting" | "subject_place" => format!("/browse?setting={enc}"),
+        _ => String::new(),
+    };
+    PillView {
+        label: format!("{}: {}", s.scheme, s.value),
+        href,
+    }
+}
+
+fn work_to_row_view(w: Work) -> WorkRowView {
+    let authors = w
+        .agents
+        .into_iter()
+        .map(|wa| {
+            let href = format!("/browse?author={}", urlencoding::encode(&wa.agent.name));
+            AuthorPillView {
+                name: wa.agent.name,
+                role: wa.role,
+                href,
+            }
+        })
+        .collect();
+
+    let lang_pill = w.primary_language.map(|l| PillView {
+        href: format!("/browse?lang={}", urlencoding::encode(&l)),
+        label: l,
+    });
+
+    // Show clickable lcc, genre, setting, and top lcsh pills in browse table
+    let mut pills: Vec<PillView> = Vec::new();
+    let mut lcsh_shown = 0usize;
+    for s in &w.subjects {
+        match s.scheme.as_str() {
+            "lcc" | "genre" | "setting" => pills.push(subject_to_pill(s)),
+            "lcsh" if lcsh_shown < 3 => {
+                lcsh_shown += 1;
+                pills.push(subject_to_pill(s));
+            }
+            _ => {}
+        }
+    }
+
+    WorkRowView {
+        work_id: w.work_id,
+        title: w.title,
+        original_pub_year: w.original_pub_year,
+        wikidata_qid: w.wikidata_qid,
+        lang_pill,
+        authors,
+        pills,
+    }
+}
+
+/// Escape all raw HTML in a KWIC snippet while preserving ONLY our `<mark>` / `</mark>` highlights.
+fn sanitize_kwic_snippet_html(raw: &str) -> String {
+    let escaped = raw
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    escaped
+        .replace("&lt;mark&gt;", "<mark>")
+        .replace("&lt;/mark&gt;", "</mark>")
+}
+
+fn search_hit_to_view(h: SearchHit) -> KwicHitView {
+    KwicHitView {
+        manifestation_id: h.manifestation_id,
+        work_id: h.work_id,
+        title: h.title,
+        authors: h.authors,
+        language: h.language,
+        quality_tier: h.quality_tier.as_str().to_string(),
+        snippet_html: sanitize_kwic_snippet_html(&h.snippet),
+    }
 }
 
 pub async fn stylesheet() -> Response {
@@ -106,6 +262,71 @@ pub async fn home_page(State(state): State<AppState>) -> Result<Html<String>, Ap
     })
 }
 
+pub async fn about_page() -> Result<Html<String>, ApiError> {
+    render_template(AboutTemplate)
+}
+
+pub async fn stats_page(State(state): State<AppState>) -> Result<Html<String>, ApiError> {
+    let snap = state.current_snapshot();
+    let stats = snap.sqlite.stats()?;
+    render_template(StatsTemplate {
+        stats,
+        triple_count: snap.manifest.triple_count,
+    })
+}
+
+fn run_kwic_search(state: &AppState, q: &str, lang: &str) -> (Vec<KwicHitView>, String) {
+    let trimmed = q.trim();
+    if trimmed.is_empty() {
+        return (Vec::new(), String::new());
+    }
+    let lang_opt = if lang.trim().is_empty() {
+        None
+    } else {
+        Some(lang.trim())
+    };
+    let snap = state.current_snapshot();
+    match snap.sqlite.search_kwic(trimmed, lang_opt, 30, 0) {
+        Ok(hits) => (
+            hits.into_iter().map(search_hit_to_view).collect(),
+            String::new(),
+        ),
+        Err(e) => (Vec::new(), e.to_string()),
+    }
+}
+
+pub async fn search_page(
+    State(state): State<AppState>,
+    Query(params): Query<SearchPageQuery>,
+) -> Result<Html<String>, ApiError> {
+    let query = params.q.unwrap_or_default();
+    let lang = params.lang.unwrap_or_default();
+    let snap = state.current_snapshot();
+    let languages = snap.sqlite.facets("languages", 30)?;
+    let (hits, error_msg) = run_kwic_search(&state, &query, &lang);
+    render_template(SearchTemplate {
+        query,
+        lang,
+        languages,
+        hits,
+        error_msg,
+    })
+}
+
+pub async fn partial_search(
+    State(state): State<AppState>,
+    Query(params): Query<SearchPageQuery>,
+) -> Result<Html<String>, ApiError> {
+    let query = params.q.unwrap_or_default();
+    let lang = params.lang.unwrap_or_default();
+    let (hits, error_msg) = run_kwic_search(&state, &query, &lang);
+    render_template(SearchResultsPartial {
+        query,
+        hits,
+        error_msg,
+    })
+}
+
 fn build_api_url(base_url: &str, filter: &WorksFilter) -> String {
     let base = base_url.trim_end_matches('/');
     let mut params: Vec<String> = Vec::new();
@@ -114,6 +335,7 @@ fn build_api_url(base_url: &str, filter: &WorksFilter) -> String {
             params.push(format!("{k}={}", urlencoding::encode(val)));
         }
     };
+    push("q", filter.q.as_deref());
     push("author", filter.author.as_deref());
     push("title", filter.title.as_deref());
     push("lcc", filter.lcc.as_deref());
@@ -149,8 +371,10 @@ pub async fn browse_page(
         .trim_end_matches('/')
         .to_string();
     let api_url = build_api_url(&base_url, &filter);
+    let works = page.items.into_iter().map(work_to_row_view).collect();
 
     render_template(BrowseTemplate {
+        q: filter.q.unwrap_or_default(),
         author: filter.author.unwrap_or_default(),
         title: filter.title.unwrap_or_default(),
         lcc: filter.lcc.unwrap_or_default(),
@@ -162,7 +386,7 @@ pub async fn browse_page(
         year_max: filter.year_max.map(|y| y.to_string()).unwrap_or_default(),
         quality: filter.quality.unwrap_or_default(),
         languages,
-        works: page.items,
+        works,
         total_estimate: page.total_estimate,
         api_url,
         base_url,
@@ -181,9 +405,10 @@ pub async fn partial_works(
         .trim_end_matches('/')
         .to_string();
     let api_url = build_api_url(&base_url, &filter);
+    let works = page.items.into_iter().map(work_to_row_view).collect();
 
     render_template(WorksResultsPartial {
-        works: page.items,
+        works,
         total_estimate: page.total_estimate,
         api_url,
         base_url,
@@ -204,10 +429,31 @@ pub async fn work_page(
         (String::new(), Vec::new())
     };
 
+    let author_pills = detail
+        .work
+        .agents
+        .iter()
+        .map(|wa| AuthorPillView {
+            name: wa.agent.name.clone(),
+            role: wa.role.clone(),
+            href: format!("/browse?author={}", urlencoding::encode(&wa.agent.name)),
+        })
+        .collect();
+
+    let lang_pill = detail.work.primary_language.as_ref().map(|l| PillView {
+        label: l.clone(),
+        href: format!("/browse?lang={}", urlencoding::encode(l)),
+    });
+
+    let subject_pills = detail.work.subjects.iter().map(subject_to_pill).collect();
+
     render_template(WorkTemplate {
         detail,
         primary_manifestation_id,
         toc,
+        author_pills,
+        lang_pill,
+        subject_pills,
     })
 }
 

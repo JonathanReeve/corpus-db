@@ -14,7 +14,7 @@
           <th>Author(s)</th>
           <th>Year</th>
           <th>Lang</th>
-          <th>Identifiers &amp; Subjects</th>
+          <th>Clickable Subjects, Genres &amp; Tags</th>
         </tr>
       </thead>
       <tbody>
@@ -22,8 +22,8 @@
         <tr>
           <td><a href="/works/{{ w.work_id }}"><strong>{{ w.title }}</strong></a></td>
           <td>
-            {% for wa in w.agents %}
-              {{ wa.agent.name }}{% if !loop.last %}; {% endif %}
+            {% for a in w.authors %}
+              <a href="{{ a.href }}">{{ a.name }}</a>{% if !loop.last %}; {% endif %}
             {% endfor %}
           </td>
           <td>
@@ -33,8 +33,8 @@
             {% endmatch %}
           </td>
           <td>
-            {% match w.primary_language %}
-              {% when Some with (l) %}<span class="badge">{{ l }}</span>
+            {% match w.lang_pill %}
+              {% when Some with (lp) %}<a class="badge badge-link" href="{{ lp.href }}">{{ lp.label }}</a>
               {% when None %}—
             {% endmatch %}
           </td>
@@ -43,10 +43,8 @@
               {% when Some with (q) %}<span class="badge badge-ok">{{ q }}</span>
               {% when None %}
             {% endmatch %}
-            {% for s in w.subjects %}
-              {% if s.scheme == "lcc" || s.scheme == "genre" || s.scheme == "setting" %}
-                <span class="badge">{{ s.scheme }}: {{ s.value }}</span>
-              {% endif %}
+            {% for p in w.pills %}
+              <a class="badge badge-link" href="{{ p.href }}">{{ p.label }}</a>
             {% endfor %}
           </td>
         </tr>

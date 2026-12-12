@@ -8,8 +8,8 @@
 <section class="hero">
   <h1>{{ detail.work.title }}</h1>
   <p class="lead">
-    {% for wa in detail.work.agents %}
-      <strong>{{ wa.agent.name }}</strong> ({{ wa.role }}){% if !loop.last %}; {% endif %}
+    {% for a in author_pills %}
+      <a href="{{ a.href }}"><strong>{{ a.name }}</strong></a> ({{ a.role }}){% if !loop.last %}; {% endif %}
     {% endfor %}
     {% match detail.work.original_pub_year %}
       {% when Some with (y) %} &middot; First published {{ y }}{% when None %}
@@ -17,21 +17,21 @@
   </p>
   <div class="mt-1">
     <span class="badge">Work ID: {{ detail.work.work_id }}</span>
-    {% match detail.work.primary_language %}
-      {% when Some with (l) %}<span class="badge">Language: {{ l }}</span>{% when None %}
+    {% match lang_pill %}
+      {% when Some with (lp) %}<a class="badge badge-link" href="{{ lp.href }}">Language: {{ lp.label }}</a>{% when None %}
     {% endmatch %}
     {% match detail.work.wikidata_qid %}
-      {% when Some with (q) %}<span class="badge badge-ok">Wikidata: {{ q }}</span>{% when None %}
+      {% when Some with (q) %}<a class="badge badge-ok" href="https://www.wikidata.org/wiki/{{ q }}" target="_blank" rel="noopener">Wikidata: {{ q }}</a>{% when None %}
     {% endmatch %}
     {% match detail.work.openlibrary_key %}
-      {% when Some with (k) %}<span class="badge badge-ok">Open Library: {{ k }}</span>{% when None %}
+      {% when Some with (k) %}<a class="badge badge-ok" href="https://openlibrary.org{{ k }}" target="_blank" rel="noopener">Open Library: {{ k }}</a>{% when None %}
     {% endmatch %}
   </div>
 </section>
 
 <div class="grid-2">
   <div class="card">
-    <h2>Bibliographic Provenance &amp; Subjects</h2>
+    <h2>Bibliographic Provenance &amp; Clickable Tags</h2>
     <table>
       <tbody>
         <tr><th>JSON-LD</th><td><a href="/api/v1/works/{{ detail.work.work_id }}"><code>/api/v1/works/{{ detail.work.work_id }}</code></a></td></tr>
@@ -39,7 +39,7 @@
         <tr>
           <th>Author Metadata</th>
           <td>
-            {{ wa.agent.name }}
+            <a href="/browse?author={{ wa.agent.name }}">{{ wa.agent.name }}</a>
             {% match wa.agent.birth_year %}{% when Some with (b) %} ({{ b }}–{% match wa.agent.death_year %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}){% when None %}{% endmatch %}
             {% match wa.agent.nationality %}{% when Some with (n) %} &middot; {{ n }}{% when None %}{% endmatch %}
             {% match wa.agent.gender %}{% when Some with (g) %} &middot; {{ g }}{% when None %}{% endmatch %}
@@ -49,8 +49,12 @@
         <tr>
           <th>Subjects, Genres &amp; Settings</th>
           <td>
-            {% for s in detail.work.subjects %}
-              <span class="badge">{{ s.scheme }}: {{ s.value }}</span>
+            {% for p in subject_pills %}
+              {% if !p.href.is_empty() %}
+                <a class="badge badge-link" href="{{ p.href }}">{{ p.label }}</a>
+              {% else %}
+                <span class="badge">{{ p.label }}</span>
+              {% endif %}
             {% endfor %}
           </td>
         </tr>

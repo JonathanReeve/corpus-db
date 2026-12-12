@@ -458,15 +458,70 @@ pub struct ManifestationDetail {
     pub toc: Vec<SegmentSummary>,
 }
 
-/// Filter parameters for `GET /api/v1/works`.
+/// Deserialize optional numeric query params gracefully when HTML forms submit empty strings (`?year_min=`).
+fn deserialize_opt_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StrOrInt {
+        Int(i32),
+        Str(String),
+    }
+    match Option::<StrOrInt>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(StrOrInt::Int(v)) => Ok(Some(v)),
+        Some(StrOrInt::Str(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Ok(None)
+            } else {
+                t.parse::<i32>().map(Some).map_err(serde::de::Error::custom)
+            }
+        }
+    }
+}
+
+fn deserialize_opt_usize<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StrOrUsize {
+        Num(usize),
+        Str(String),
+    }
+    match Option::<StrOrUsize>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(StrOrUsize::Num(v)) => Ok(Some(v)),
+        Some(StrOrUsize::Str(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Ok(None)
+            } else {
+                t.parse::<usize>()
+                    .map(Some)
+                    .map_err(serde::de::Error::custom)
+            }
+        }
+    }
+}
+
+/// Filter parameters for `GET /api/v1/works` and `/browse`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct WorksFilter {
+    /// Combined title-or-author search query.
+    pub q: Option<String>,
     pub author: Option<String>,
     pub title: Option<String>,
     pub lcc: Option<String>,
     pub lcsh: Option<String>,
     pub lang: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_i32")]
     pub year_min: Option<i32>,
+    #[serde(default, deserialize_with = "deserialize_opt_i32")]
     pub year_max: Option<i32>,
     pub genre: Option<String>,
     pub setting: Option<String>,
@@ -474,7 +529,49 @@ pub struct WorksFilter {
     pub quality: Option<String>,
     pub source: Option<String>,
     pub cursor: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_usize")]
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LabeledCount {
+    pub label: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WorkMetric {
+    pub work_id: String,
+    pub manifestation_id: String,
+    pub title: String,
+    pub author: String,
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct EnrichmentCoverage {
+    pub total_works: i64,
+    pub with_openlibrary: i64,
+    pub with_wikidata: i64,
+    pub with_pub_year: i64,
+    pub total_agents: i64,
+    pub agents_with_wikidata: i64,
+    pub agents_with_gender: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CorpusCharts {
+    pub top_by_chapters: Vec<WorkMetric>,
+    pub chapter_buckets: Vec<LabeledCount>,
+    pub top_by_words: Vec<WorkMetric>,
+    pub word_buckets: Vec<LabeledCount>,
+    pub by_decade: Vec<LabeledCount>,
+    pub top_languages: Vec<LabeledCount>,
+    pub top_lcc: Vec<LabeledCount>,
+    pub top_genres: Vec<LabeledCount>,
+    pub quality_tiers: Vec<LabeledCount>,
+    pub author_genders: Vec<LabeledCount>,
+    pub coverage: EnrichmentCoverage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

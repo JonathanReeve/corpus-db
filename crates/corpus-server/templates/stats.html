@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+
+{% block title %}Corpus Statistics &amp; Charts — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Corpus Statistics &amp; Analytics</h1>
+  <p class="lead">
+    Live interactive overview of snapshot <code>{{ stats.snapshot_id }}</code> — covering structural chapter counts,
+    word-count rankings, historical publication decades, languages, Library of Congress classes, Wikidata genres,
+    and linked-data enrichment coverage. Click bars on rankings or facets to jump directly into matching works!
+  </p>
+</section>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.work_count }}</div>
+    <div class="stat-label">Canonical Works</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.manifestation_count }}</div>
+    <div class="stat-label">Manifestations</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.agent_count }}</div>
+    <div class="stat-label">Authors &amp; Agents</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.total_words }}</div>
+    <div class="stat-label">Total Indexed Words</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ triple_count }}</div>
+    <div class="stat-label">WEMI RDF Quads</div>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="chart-card">
+    <h2>Works by Chapter Count (Sorted Top 25)</h2>
+    <p class="muted">Click any bar to inspect the work and its segmented table of contents.</p>
+    <div class="chart-wrap-tall"><canvas id="chart-top-chapters"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h2>Longest Works by Total Word Count (Sorted Top 25)</h2>
+    <p class="muted">Click any bar to open the work's metadata, manifestations, and chapters.</p>
+    <div class="chart-wrap-tall"><canvas id="chart-top-words"></canvas></div>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="chart-card">
+    <h2>Chapter Count Distribution</h2>
+    <p class="muted">Distribution of segmented bodymatter chapters across all manifestations.</p>
+    <div class="chart-wrap"><canvas id="chart-chapter-dist"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h2>Work Length Distribution (Words)</h2>
+    <p class="muted">Short texts (&lt;10k), novellas (10k–40k), novels (40k–100k), long novels, and epics.</p>
+    <div class="chart-wrap"><canvas id="chart-word-dist"></canvas></div>
+  </div>
+</section>
+
+<section class="chart-card mt-2">
+  <h2>Works by Original Publication Decade (1600s–1930s)</h2>
+  <p class="muted">Chronological distribution of works with known original publication dates (Wikidata + Open Library).</p>
+  <div class="chart-wrap"><canvas id="chart-decades"></canvas></div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="chart-card">
+    <h2>Top Library of Congress Classes (LCC)</h2>
+    <p class="muted">Click any bar to browse works in that LCC class.</p>
+    <div class="chart-wrap"><canvas id="chart-lcc"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h2>Top Wikidata Genres</h2>
+    <p class="muted">Click any bar to filter the Subcorpus Builder by genre.</p>
+    <div class="chart-wrap"><canvas id="chart-genres"></canvas></div>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="chart-card">
+    <h2>Top Languages</h2>
+    <p class="muted">Click a slice to browse works in that language.</p>
+    <div class="chart-wrap"><canvas id="chart-langs"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h2>Metadata Enrichment &amp; Authority Coverage</h2>
+    <p class="muted">Percentage of works &amp; authors linked to external authorities and dates.</p>
+    <div class="chart-wrap"><canvas id="chart-coverage"></canvas></div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+const textColor = isDark ? '#edeae4' : '#1c1b18';
+const gridColor = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.08)';
+const palette = [
+  '#2c4f7c', '#3d7ea6', '#5aa469', '#d48c28', '#b85042',
+  '#7b5ea7', '#2f8f83', '#c86d51', '#547aa5', '#9d6b53',
+  '#4e937a', '#b5838d', '#6d6875', '#e09f3e', '#335c67'
+];
+
+Chart.defaults.color = textColor;
+Chart.defaults.borderColor = gridColor;
+
+function trunc(s, n) {
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+async function renderAllCharts() {
+  const resp = await fetch('/api/v1/stats/charts');
+  const data = await resp.json();
+
+  // 1. Top 25 by Chapters (sorted horizontal bar, clickable)
+  new Chart(document.getElementById('chart-top-chapters'), {
+    type: 'bar',
+    data: {
+      labels: data.top_by_chapters.map(w => trunc(w.title, 34)),
+      datasets: [{
+        label: 'Chapters',
+        data: data.top_by_chapters.map(w => w.value),
+        backgroundColor: '#2c4f7c',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => data.top_by_chapters[items[0].dataIndex].title,
+            afterTitle: (items) => 'Author: ' + data.top_by_chapters[items[0].dataIndex].author
+          }
+        }
+      },
+      onClick: (_, els) => {
+        if (els.length) {
+          const w = data.top_by_chapters[els[0].index];
+          window.location.href = '/works/' + encodeURIComponent(w.work_id);
+        }
+      },
+      scales: { x: { beginAtZero: true } }
+    }
+  });
+
+  // 2. Top 25 by Total Word Count (sorted horizontal bar, clickable)
+  new Chart(document.getElementById('chart-top-words'), {
+    type: 'bar',
+    data: {
+      labels: data.top_by_words.map(w => trunc(w.title, 34)),
+      datasets: [{
+        label: 'Words',
+        data: data.top_by_words.map(w => w.value),
+        backgroundColor: '#3d7ea6',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => data.top_by_words[items[0].dataIndex].title,
+            afterTitle: (items) => 'Author: ' + data.top_by_words[items[0].dataIndex].author
+          }
+        }
+      },
+      onClick: (_, els) => {
+        if (els.length) {
+          const w = data.top_by_words[els[0].index];
+          window.location.href = '/works/' + encodeURIComponent(w.work_id);
+        }
+      },
+      scales: { x: { beginAtZero: true } }
+    }
+  });
+
+  // 3. Chapter count distribution
+  new Chart(document.getElementById('chart-chapter-dist'), {
+    type: 'bar',
+    data: {
+      labels: data.chapter_buckets.map(b => b.label),
+      datasets: [{
+        label: 'Manifestations',
+        data: data.chapter_buckets.map(b => b.count),
+        backgroundColor: '#5aa469',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  // 4. Word count distribution
+  new Chart(document.getElementById('chart-word-dist'), {
+    type: 'bar',
+    data: {
+      labels: data.word_buckets.map(b => b.label),
+      datasets: [{
+        label: 'Manifestations',
+        data: data.word_buckets.map(b => b.count),
+        backgroundColor: '#d48c28',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  // 5. Decades line/area chart
+  new Chart(document.getElementById('chart-decades'), {
+    type: 'line',
+    data: {
+      labels: data.by_decade.map(b => b.label),
+      datasets: [{
+        label: 'Works Published',
+        data: data.by_decade.map(b => b.count),
+        borderColor: '#2c4f7c',
+        backgroundColor: isDark ? 'rgba(125,166,216,0.22)' : 'rgba(44,79,124,0.15)',
+        fill: true,
+        tension: 0.25,
+        pointRadius: 3
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  // 6. Top LCC classes (clickable)
+  new Chart(document.getElementById('chart-lcc'), {
+    type: 'bar',
+    data: {
+      labels: data.top_lcc.map(b => b.label),
+      datasets: [{
+        label: 'Works',
+        data: data.top_lcc.map(b => b.count),
+        backgroundColor: '#7b5ea7',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      onClick: (_, els) => {
+        if (els.length) {
+          const code = data.top_lcc[els[0].index].label;
+          window.location.href = '/browse?lcc=' + encodeURIComponent(code);
+        }
+      },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  // 7. Top Wikidata genres (clickable)
+  new Chart(document.getElementById('chart-genres'), {
+    type: 'bar',
+    data: {
+      labels: data.top_genres.map(b => trunc(b.label, 24)),
+      datasets: [{
+        label: 'Works',
+        data: data.top_genres.map(b => b.count),
+        backgroundColor: '#b85042',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      onClick: (_, els) => {
+        if (els.length) {
+          const g = data.top_genres[els[0].index].label;
+          window.location.href = '/browse?genre=' + encodeURIComponent(g);
+        }
+      },
+      scales: { x: { beginAtZero: true } }
+    }
+  });
+
+  // 8. Languages doughnut (clickable)
+  new Chart(document.getElementById('chart-langs'), {
+    type: 'doughnut',
+    data: {
+      labels: data.top_languages.map(b => b.label),
+      datasets: [{
+        data: data.top_languages.map(b => b.count),
+        backgroundColor: palette
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      onClick: (_, els) => {
+        if (els.length) {
+          const lang = data.top_languages[els[0].index].label;
+          window.location.href = '/browse?lang=' + encodeURIComponent(lang);
+        }
+      }
+    }
+  });
+
+  // 9. Enrichment coverage percentage bar chart
+  const c = data.coverage;
+  const pct = (num, den) => den > 0 ? Math.round((num * 1000) / den) / 10 : 0;
+  new Chart(document.getElementById('chart-coverage'), {
+    type: 'bar',
+    data: {
+      labels: [
+        'Works w/ Open Library',
+        'Works w/ Pub Year',
+        'Works w/ Wikidata QID',
+        'Authors w/ Wikidata QID',
+        'Authors w/ Gender'
+      ],
+      datasets: [{
+        label: '% Coverage',
+        data: [
+          pct(c.with_openlibrary, c.total_works),
+          pct(c.with_pub_year, c.total_works),
+          pct(c.with_wikidata, c.total_works),
+          pct(c.agents_with_wikidata, c.total_agents),
+          pct(c.agents_with_gender, c.total_agents)
+        ],
+        backgroundColor: ['#2f8f83', '#d48c28', '#2c4f7c', '#7b5ea7', '#5aa469'],
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } }
+    }
+  });
+}
+
+renderAllCharts();
+</script>
+{% endblock %}

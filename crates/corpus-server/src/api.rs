@@ -5,8 +5,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use corpus_core::{
-    FacetBucket, ManifestationDetail, Page, SearchHit, Segment, SnapshotStats, Work, WorkDetail,
-    WorksFilter,
+    CorpusCharts, EnrichmentCoverage, FacetBucket, LabeledCount, ManifestationDetail, Page,
+    SearchHit, Segment, SnapshotStats, Work, WorkDetail, WorkMetric, WorksFilter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
@@ -34,6 +34,7 @@ static HDR_RATE_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit")
         get_manifestation,
         search_kwic,
         get_facets,
+        get_stats_charts,
         get_manifestation_text,
         get_manifestation_html,
         get_manifestation_chapters,
@@ -58,6 +59,10 @@ static HDR_RATE_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit")
         Segment,
         SnapshotStats,
         WorksFilter,
+        CorpusCharts,
+        LabeledCount,
+        WorkMetric,
+        EnrichmentCoverage,
     ))
 )]
 pub struct ApiDoc;
@@ -378,6 +383,23 @@ pub async fn get_facets(
     let snap = state.current_snapshot();
     let buckets = snap.sqlite.facets(&field, q.limit.unwrap_or(50))?;
     Ok(Json(buckets))
+}
+
+/// Aggregated corpus chart statistics (chapter/word rankings, decades, languages, LCC, genres, enrichment).
+#[utoipa::path(
+    get,
+    path = "/api/v1/stats/charts",
+    responses((status = 200, description = "Aggregated corpus charts", body = CorpusCharts))
+)]
+pub async fn get_stats_charts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<CorpusCharts>, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let charts = tokio::task::spawn_blocking(move || state.cached_charts())
+        .await
+        .map_err(|e| ApiError::internal(format!("stats task failed: {e}")))??;
+    Ok(Json(charts))
 }
 
 /// Download clean plain text for a manifestation (API key + daily download budget).

@@ -218,6 +218,84 @@ textarea.code-input {
 .badge-ok { background: rgba(31,111,67,0.16); color: var(--ok); }
 .badge-warn { background: rgba(154,91,0,0.16); color: var(--warn); }
 
+a.badge-link {
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  text-decoration: none;
+}
+a.badge-link:hover {
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+}
+
+mark {
+  background: #fde68a;
+  color: #1c1b18;
+  padding: 0.05rem 0.2rem;
+  border-radius: 3px;
+}
+@media (prefers-color-scheme: dark) {
+  mark {
+    background: #855a08;
+    color: #fff7dc;
+  }
+}
+
+.kwic-item {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.kwic-item:last-child { border-bottom: none; }
+.kwic-snippet {
+  font-family: Georgia, Cambria, serif;
+  font-size: 1.02rem;
+  margin: 0.4rem 0 0;
+  color: var(--text);
+}
+
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  border-left: 2px solid var(--border);
+}
+.timeline li {
+  padding: 0 0 1.15rem 1.25rem;
+  position: relative;
+}
+.timeline li::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  position: absolute;
+  left: -6px;
+  top: 0.45rem;
+}
+.timeline-date {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.chart-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+}
+.chart-wrap {
+  position: relative;
+  height: 340px;
+  width: 100%;
+}
+.chart-wrap-tall {
+  position: relative;
+  height: 620px;
+  width: 100%;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

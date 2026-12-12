@@ -1,0 +1,33 @@
+<div class="card">
+  {% if !error_msg.is_empty() %}
+    <p class="muted">{{ error_msg }}</p>
+  {% else if query.is_empty() %}
+    <p class="muted">Enter a word or quoted phrase above to search full-text passages across the corpus.</p>
+  {% else if hits.is_empty() %}
+    <h2 style="margin-top:0;">0 matches for <code>{{ query }}</code></h2>
+    <p class="muted">Try fewer words, remove quotes, or clear the language filter.</p>
+  {% else %}
+    <div class="flex-row" style="justify-content: space-between;">
+      <h2 style="margin:0;">Top {{ hits.len() }} Passages for <code>{{ query }}</code></h2>
+      <span class="muted">Ranked by BM25 relevance</span>
+    </div>
+    <div class="mt-1">
+      {% for h in hits %}
+      <div class="kwic-item">
+        <div>
+          <a href="/works/{{ h.work_id }}"><strong>{{ h.title }}</strong></a>
+          {% if !h.authors.is_empty() %}
+            <span class="muted"> — {{ h.authors }}</span>
+          {% endif %}
+        </div>
+        <div class="mt-1">
+          <a class="badge badge-link" href="/browse?lang={{ h.language }}">{{ h.language }}</a>
+          <span class="badge badge-ok">{{ h.quality_tier }}</span>
+          <span class="badge"><code>{{ h.manifestation_id }}</code></span>
+        </div>
+        <p class="kwic-snippet">{{ h.snippet_html|safe }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>

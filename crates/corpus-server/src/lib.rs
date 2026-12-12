@@ -38,6 +38,10 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         // Public Web UI (Askama + HTMX)
         .route("/", get(web::home_page))
+        .route("/about", get(web::about_page))
+        .route("/stats", get(web::stats_page))
+        .route("/search", get(web::search_page))
+        .route("/partials/search", get(web::partial_search))
         .route("/browse", get(web::browse_page))
         .route("/partials/works", get(web::partial_works))
         .route("/works/{work_id}", get(web::work_page))
@@ -84,6 +88,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/search", get(api::search_kwic))
         .route("/api/v1/facets/{field}", get(api::get_facets))
+        .route("/api/v1/stats/charts", get(api::get_stats_charts))
         .route("/api/v1/sparql", post(api::post_sparql))
         .route("/api/v1/exports", get(api::list_exports))
         .route("/api/v1/exports/{filename}", get(api::download_export))
@@ -436,9 +441,16 @@ mod tests {
         // 10. OpenAPI 3.1 + Scalar Docs + Web UI & HTMX partial checks
         for path in [
             "/api/v1/openapi.json",
+            "/api/v1/stats/charts",
             "/docs",
             "/",
+            "/about",
+            "/stats",
+            "/search?q=Netherfield",
+            "/partials/search?q=Netherfield",
             "/browse",
+            "/browse?q=Austen",
+            "/partials/works?lcsh=Gothic&year_min=&year_max=",
             "/partials/works?lcc=PR",
             "/works/wd:Q170583",
             "/sparql",
