@@ -11,7 +11,7 @@
     {% for a in author_pills %}
       <a href="{{ a.href }}"><strong>{{ a.name }}</strong></a> ({{ a.role }}){% if !loop.last %}; {% endif %}
     {% endfor %}
-    {% match detail.work.original_pub_year %}
+    {% match pub_year_display %}
       {% when Some with (y) %} &middot; First published {{ y }}{% when None %}
     {% endmatch %}
   </p>
@@ -66,30 +66,42 @@
             {% endfor %}
           </td>
         </tr>
+        {% if !wikidata_statement_pills.is_empty() %}
+        <tr>
+          <th>Wikidata Literary Statements <span class="info-tip" tabindex="0" data-tip="Structured literary properties imported from Wikidata: narrative motifs (P6962), characters (P674), main subjects (P921), movements (P135), time periods (P2408), and creative forms (P7937).">i</span></th>
+          <td>
+            {% for p in wikidata_statement_pills %}
+              <span class="badge">{{ p.label }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endif %}
       </tbody>
     </table>
   </div>
 
   <div class="card">
-    <h2>Available Manifestations ({{ detail.manifestations.len() }}) <span class="info-tip" tabindex="0" data-tip="Concrete editions, translations, or digital files representing this Work in the archive.">i</span></h2>
+    <h2>Available Manifestations ({{ detail.manifestations.len() }}) <span class="info-tip" tabindex="0" data-tip="Concrete editions, translations, or digital files representing this Work. Select any manifestation ID to inspect its metadata and chapter table of contents below.">i</span></h2>
     <table>
       <thead>
         <tr>
-          <th>ID</th>
+          <th>ID &amp; Edition Title</th>
           <th>Lang</th>
           <th>Quality</th>
-          <th>License</th>
           <th>Words / Chapters</th>
         </tr>
       </thead>
       <tbody>
         {% for m in detail.manifestations %}
-        <tr>
-          <td><code>{{ m.manifestation_id }}</code></td>
+        <tr class="manifestation-row {% if m.manifestation_id == primary_manifestation_id %}active-row{% endif %}">
+          <td>
+            <a href="/works/{{ detail.work.work_id }}?m={{ m.manifestation_id }}#manifestation-detail"><strong><code>{{ m.manifestation_id }}</code></strong></a>
+            {% if m.manifestation_id == primary_manifestation_id %}<span class="badge badge-ok">Viewing</span>{% endif %}
+            <div class="muted" style="font-size: 0.84rem; margin-top: 0.15rem;">{{ m.title }}</div>
+          </td>
           <td><a class="badge badge-link" href="/browse?lang={{ m.language }}">{{ m.language }}</a></td>
           <td><span class="badge badge-ok">{{ m.quality_tier.as_str() }}</span></td>
-          <td><span class="badge">{{ m.license_spdx }}</span></td>
-          <td>{{ m.word_count }} words &middot; {{ m.chapter_count }} chapters</td>
+          <td>{{ m.word_count }} words &middot; {{ m.chapter_count }} ch.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -97,10 +109,31 @@
   </div>
 </div>
 
-{% if !toc.is_empty() %}
-<div class="card mt-2">
-  <h2>Structural Table of Contents (<code>{{ primary_manifestation_id }}</code>) <span class="info-tip" tabindex="0" data-tip="Frontmatter (title pages, prefaces, dedications, ToC) and backmatter (appendices, footnotes) are separated from bodymatter chapters.">i</span></h2>
-  <p class="muted">Paratext (<code>frontmatter</code> / <code>backmatter</code>) is separated from <code>bodymatter</code> chapters. Full text and chapter JSON are available via API key.</p>
+{% match selected_manifestation %}
+  {% when Some with (sm) %}
+<div id="manifestation-detail" class="card mt-2">
+  <h2>Manifestation Inspector &amp; Table of Contents (<code>{{ sm.manifestation_id }}</code>) <span class="info-tip" tabindex="0" data-tip="Frontmatter (title pages, prefaces, dedications, ToC) and backmatter (appendices, footnotes) are separated from bodymatter chapters.">i</span></h2>
+  <div class="manifestation-meta-bar">
+    <span><strong>Edition:</strong> {{ sm.title }}</span>
+    <span><strong>Lang:</strong> <a class="badge badge-link" href="/browse?lang={{ sm.language }}">{{ sm.language }}</a></span>
+    <span><strong>License:</strong> <span class="badge">{{ sm.license_spdx }}</span></span>
+    <span><strong>Quality:</strong> <span class="badge badge-ok">{{ sm.quality_tier.as_str() }}</span></span>
+    {% match sm.issued_date %}
+      {% when Some with (d) %}<span><strong>PG Issued:</strong> {{ d }}</span>{% when None %}
+    {% endmatch %}
+    <span><strong>Downloads:</strong> {{ sm.downloads }}</span>
+    {% match sm.source_url %}
+      {% when Some with (u) %}<a href="{{ u }}" target="_blank" rel="noopener">Source Record &rarr;</a>{% when None %}
+    {% endmatch %}
+    <a href="/api/v1/manifestations/{{ sm.manifestation_id }}">Metadata JSON &rarr;</a>
+  </div>
+  <p class="muted">
+    API endpoints (with <code>X-API-Key</code>):
+    <code>/api/v1/manifestations/{{ sm.manifestation_id }}/text</code> &middot;
+    <code>/api/v1/manifestations/{{ sm.manifestation_id }}/html</code> &middot;
+    <code>/api/v1/manifestations/{{ sm.manifestation_id }}/chapters</code>
+  </p>
+  {% if !toc.is_empty() %}
   <table>
     <thead>
       <tr>
@@ -114,7 +147,7 @@
     <tbody>
       {% for seg in toc %}
       <tr>
-        <td>{{ seg.segment_idx }}</td>
+        <td><code>{{ seg.segment_idx }}</code></td>
         <td><span class="badge {% if seg.division.as_str() == "bodymatter" %}badge-ok{% else %}badge-warn{% endif %}">{{ seg.division.as_str() }}</span></td>
         <td>{{ seg.kind.as_str() }}</td>
         <td>
@@ -128,6 +161,8 @@
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </div>
-{% endif %}
+  {% when None %}
+{% endmatch %}
 {% endblock %}

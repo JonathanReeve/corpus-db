@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark;
   --bg: #faf9f6;
   --surface: #ffffff;
   --surface-alt: #f3f1ec;
@@ -510,4 +511,26 @@ footer.site-footer {
 .copy-btn.copied {
   border-color: var(--ok);
   color: var(--ok);
+}
+
+tr.manifestation-row {
+  transition: background 0.12s ease;
+}
+tr.manifestation-row:hover {
+  background: var(--surface-alt);
+}
+tr.manifestation-row.active-row {
+  background: var(--badge-bg);
+}
+.manifestation-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.1rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0 1rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.9rem;
 }

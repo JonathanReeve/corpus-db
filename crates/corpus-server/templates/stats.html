@@ -95,20 +95,32 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
+function parseRgbLum(colorStr) {
+  const m = (colorStr || '').match(/[\d.]+/g);
+  if (!m || m.length < 3) return null;
+  if (m.length >= 4 && Number(m[3]) === 0) return null;
+  return (0.299 * Number(m[0]) + 0.587 * Number(m[1]) + 0.114 * Number(m[2])) / 255;
+}
+
 function detectThemeColors() {
-  const styles = getComputedStyle(document.documentElement);
-  const bodyBg = getComputedStyle(document.body).backgroundColor || '';
-  const m = bodyBg.match(/\d+/g);
-  let bgDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  if (m && m.length >= 3) {
-    const lum = (0.299 * Number(m[0]) + 0.587 * Number(m[1]) + 0.114 * Number(m[2])) / 255;
-    bgDark = lum < 0.45;
+  const card = document.querySelector('.chart-card');
+  const cardBg = card ? getComputedStyle(card).backgroundColor : getComputedStyle(document.body).backgroundColor;
+  const bodyColor = getComputedStyle(document.body).color;
+  const cardLum = parseRgbLum(cardBg);
+  const bodyLum = parseRgbLum(getComputedStyle(document.body).backgroundColor);
+  const mediaDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const isDark = cardLum !== null ? cardLum < 0.45 : (bodyLum !== null ? bodyLum < 0.45 : mediaDark);
+
+  // Guarantee high-contrast text on the actual rendered card background
+  const textLum = parseRgbLum(bodyColor);
+  let textColor = isDark ? '#f0ede6' : '#1c1b18';
+  if (textLum !== null && ((isDark && textLum > 0.6) || (!isDark && textLum < 0.4))) {
+    textColor = bodyColor;
   }
-  const cssText = styles.getPropertyValue('--text').trim();
-  const textColor = bgDark ? '#edeae4' : (cssText || '#1c1b18');
-  const gridColor = bgDark ? 'rgba(237,234,228,0.14)' : 'rgba(28,27,24,0.09)';
-  const tooltipBg = bgDark ? '#272520' : '#1c1b18';
-  return { isDark: bgDark, textColor, gridColor, tooltipBg };
+  const canvasBg = isDark ? '#1e1d1a' : '#ffffff';
+  const gridColor = isDark ? 'rgba(240,237,230,0.16)' : 'rgba(28,27,24,0.10)';
+  const tooltipBg = isDark ? '#2b2924' : '#1c1b18';
+  return { isDark, textColor, canvasBg, gridColor, tooltipBg };
 }
 
 const palette = [
@@ -128,18 +140,38 @@ function buildCharts(data) {
   while (activeCharts.length) {
     activeCharts.pop().destroy();
   }
-  const { isDark, textColor, gridColor, tooltipBg } = detectThemeColors();
+  const { isDark, textColor, canvasBg, gridColor, tooltipBg } = detectThemeColors();
   Chart.defaults.color = textColor;
   Chart.defaults.borderColor = gridColor;
+  Chart.defaults.scale.ticks.color = textColor;
+  Chart.defaults.scale.grid.color = gridColor;
+  Chart.defaults.plugins.legend.labels.color = textColor;
 
-  const axisStyle = {
-    ticks: { color: textColor },
-    grid: { color: gridColor }
+  // Paint an opaque card-matching background behind every canvas so browser dark-mode
+  // extensions never produce black text on a dark card.
+  const canvasBgPlugin = {
+    id: 'corpusCanvasBg',
+    beforeDraw(chart) {
+      const { ctx, width, height } = chart;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = canvasBg;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
   };
+
+  // Fresh axis config per chart (Chart.js mutates passed scale objects)
+  const makeAxis = (extra = {}) => ({
+    ...extra,
+    ticks: { color: textColor, ...(extra.ticks || {}) },
+    grid: { color: gridColor, ...(extra.grid || {}) },
+    border: { color: gridColor }
+  });
   const baseTooltip = {
     backgroundColor: tooltipBg,
     titleColor: '#faf9f6',
-    bodyColor: '#edeae4',
+    bodyColor: '#f0ede6',
     borderColor: isDark ? '#4a463d' : '#38352e',
     borderWidth: 1
   };
@@ -152,6 +184,7 @@ function buildCharts(data) {
   // 1. Top 25 by Chapters
   activeCharts.push(new Chart(document.getElementById('chart-top-chapters'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.top_by_chapters.map(w => trunc(w.title, 34)),
       datasets: [{
@@ -182,13 +215,14 @@ function buildCharts(data) {
           window.location.href = '/works/' + encodeURIComponent(w.work_id);
         }
       },
-      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
+      scales: { x: makeAxis({ beginAtZero: true }), y: makeAxis() }
     }
   }));
 
   // 2. Top 25 by Total Word Count
   activeCharts.push(new Chart(document.getElementById('chart-top-words'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.top_by_words.map(w => trunc(w.title, 34)),
       datasets: [{
@@ -219,13 +253,14 @@ function buildCharts(data) {
           window.location.href = '/works/' + encodeURIComponent(w.work_id);
         }
       },
-      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
+      scales: { x: makeAxis({ beginAtZero: true }), y: makeAxis() }
     }
   }));
 
   // 3. Chapter count distribution
   activeCharts.push(new Chart(document.getElementById('chart-chapter-dist'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.chapter_buckets.map(b => b.label),
       datasets: [{
@@ -239,13 +274,14 @@ function buildCharts(data) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { display: false }, tooltip: baseTooltip },
-      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
+      scales: { x: makeAxis(), y: makeAxis({ beginAtZero: true }) }
     }
   }));
 
   // 4. Word count distribution
   activeCharts.push(new Chart(document.getElementById('chart-word-dist'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.word_buckets.map(b => b.label),
       datasets: [{
@@ -259,13 +295,14 @@ function buildCharts(data) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { display: false }, tooltip: baseTooltip },
-      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
+      scales: { x: makeAxis(), y: makeAxis({ beginAtZero: true }) }
     }
   }));
 
   // 5. Decades line/area chart
   activeCharts.push(new Chart(document.getElementById('chart-decades'), {
     type: 'line',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.by_decade.map(b => b.label),
       datasets: [{
@@ -282,13 +319,14 @@ function buildCharts(data) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { display: false }, tooltip: baseTooltip },
-      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
+      scales: { x: makeAxis(), y: makeAxis({ beginAtZero: true }) }
     }
   }));
 
   // 6. Top LCC classes
   activeCharts.push(new Chart(document.getElementById('chart-lcc'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.top_lcc.map(b => b.label),
       datasets: [{
@@ -309,13 +347,14 @@ function buildCharts(data) {
           window.location.href = '/browse?lcc=' + encodeURIComponent(code);
         }
       },
-      scales: { x: axisStyle, y: { ...axisStyle, beginAtZero: true } }
+      scales: { x: makeAxis(), y: makeAxis({ beginAtZero: true }) }
     }
   }));
 
   // 7. Top Wikidata genres
   activeCharts.push(new Chart(document.getElementById('chart-genres'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.top_genres.map(b => trunc(b.label, 24)),
       datasets: [{
@@ -337,19 +376,20 @@ function buildCharts(data) {
           window.location.href = '/browse?genre=' + encodeURIComponent(g);
         }
       },
-      scales: { x: { ...axisStyle, beginAtZero: true }, y: axisStyle }
+      scales: { x: makeAxis({ beginAtZero: true }), y: makeAxis() }
     }
   }));
 
   // 8. Languages doughnut
   activeCharts.push(new Chart(document.getElementById('chart-langs'), {
     type: 'doughnut',
+    plugins: [canvasBgPlugin],
     data: {
       labels: data.top_languages.map(b => b.label),
       datasets: [{
         data: data.top_languages.map(b => b.count),
         backgroundColor: palette,
-        borderColor: isDark ? '#1e1d1a' : '#ffffff',
+        borderColor: canvasBg,
         borderWidth: 2
       }]
     },
@@ -375,6 +415,7 @@ function buildCharts(data) {
   const pct = (num, den) => den > 0 ? Math.round((num * 1000) / den) / 10 : 0;
   activeCharts.push(new Chart(document.getElementById('chart-coverage'), {
     type: 'bar',
+    plugins: [canvasBgPlugin],
     data: {
       labels: [
         'Works w/ Open Library',
@@ -402,8 +443,8 @@ function buildCharts(data) {
       maintainAspectRatio: false,
       plugins: { legend: { display: false }, tooltip: baseTooltip },
       scales: {
-        x: { ...axisStyle, beginAtZero: true, max: 100, ticks: { color: textColor, callback: v => v + '%' } },
-        y: axisStyle
+        x: makeAxis({ beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } }),
+        y: makeAxis()
       }
     }
   }));
@@ -420,6 +461,18 @@ if (window.matchMedia) {
     if (cachedChartData) buildCharts(cachedChartData);
   });
 }
+
+// Re-render if a browser dark-mode extension injects styles after initial paint
+let lastDarkState = null;
+const themeObserver = new MutationObserver(() => {
+  if (!cachedChartData) return;
+  const nowDark = detectThemeColors().isDark;
+  if (nowDark !== lastDarkState) {
+    lastDarkState = nowDark;
+    buildCharts(cachedChartData);
+  }
+});
+themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-darkreader-scheme'] });
 
 renderAllCharts();
 </script>

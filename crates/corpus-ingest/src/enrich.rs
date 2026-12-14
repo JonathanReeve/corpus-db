@@ -39,6 +39,16 @@ pub struct WikidataRecord {
     pub settings: Vec<String>,
     #[serde(default)]
     pub characters: Vec<String>,
+    #[serde(default)]
+    pub motifs: Vec<String>,
+    #[serde(default)]
+    pub main_subjects: Vec<String>,
+    #[serde(default)]
+    pub movements: Vec<String>,
+    #[serde(default)]
+    pub time_periods: Vec<String>,
+    #[serde(default)]
+    pub forms: Vec<String>,
     pub author_qid: Option<String>,
     pub author_gender: Option<String>,
     pub author_nationality: Option<String>,
@@ -215,39 +225,32 @@ impl WikidataEnricher {
             .map(|s| (s.scheme.clone(), s.value.clone()))
             .collect();
 
-        for g in &rec.genres {
-            if existing.insert(("genre".to_string(), g.clone())) {
-                work.subjects.push(Subject {
-                    scheme: "genre".to_string(),
-                    value: g.clone(),
-                });
-            }
-        }
-        for s in &rec.settings {
-            if existing.insert(("setting".to_string(), s.clone())) {
-                work.subjects.push(Subject {
-                    scheme: "setting".to_string(),
-                    value: s.clone(),
-                });
-            }
-        }
-        for c in &rec.characters {
-            if existing.insert(("character".to_string(), c.clone())) {
-                work.subjects.push(Subject {
-                    scheme: "character".to_string(),
-                    value: c.clone(),
-                });
+        for (scheme, values) in [
+            ("genre", &rec.genres),
+            ("setting", &rec.settings),
+            ("character", &rec.characters),
+            ("motif", &rec.motifs),
+            ("main_subject", &rec.main_subjects),
+            ("movement", &rec.movements),
+            ("time_period", &rec.time_periods),
+            ("form", &rec.forms),
+        ] {
+            for val in values {
+                if existing.insert((scheme.to_string(), val.clone())) {
+                    work.subjects.push(Subject {
+                        scheme: scheme.to_string(),
+                        value: val.clone(),
+                    });
+                }
             }
         }
 
         let mut quads = Vec::new();
         if !rec.work_qid.is_empty()
-            && let (Ok(g), Ok(wd_node), Ok(p_pg), Ok(p_genre), Ok(p_setting)) = (
+            && let (Ok(g), Ok(wd_node), Ok(p_pg)) = (
                 NamedNode::new(ns::GRAPH_WIKIDATA),
                 NamedNode::new(format!("{}{}", ns::WD, rec.work_qid)),
                 NamedNode::new("http://www.wikidata.org/prop/direct/P2034"),
-                NamedNode::new("http://www.wikidata.org/prop/direct/P136"),
-                NamedNode::new("http://www.wikidata.org/prop/direct/P840"),
             )
         {
             let graph = GraphName::NamedNode(g);
@@ -258,21 +261,28 @@ impl WikidataEnricher {
                 Term::Literal(Literal::new_simple_literal(pg_id)),
                 graph.clone(),
             ));
-            for genre in &rec.genres {
-                quads.push(Quad::new(
-                    subj.clone(),
-                    p_genre.clone(),
-                    Term::Literal(Literal::new_simple_literal(genre)),
-                    graph.clone(),
-                ));
-            }
-            for setting in &rec.settings {
-                quads.push(Quad::new(
-                    subj.clone(),
-                    p_setting.clone(),
-                    Term::Literal(Literal::new_simple_literal(setting)),
-                    graph.clone(),
-                ));
+            for (prop_id, values) in [
+                ("P136", &rec.genres),
+                ("P840", &rec.settings),
+                ("P674", &rec.characters),
+                ("P6962", &rec.motifs),
+                ("P921", &rec.main_subjects),
+                ("P135", &rec.movements),
+                ("P2408", &rec.time_periods),
+                ("P7937", &rec.forms),
+            ] {
+                if let Ok(pred) =
+                    NamedNode::new(format!("http://www.wikidata.org/prop/direct/{prop_id}"))
+                {
+                    for val in values {
+                        quads.push(Quad::new(
+                            subj.clone(),
+                            pred.clone(),
+                            Term::Literal(Literal::new_simple_literal(val)),
+                            graph.clone(),
+                        ));
+                    }
+                }
             }
         }
         quads

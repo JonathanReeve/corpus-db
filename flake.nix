@@ -5,10 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     crane.url = "github:ipetkov/crane";
     flake-utils.url = "github:numtide/flake-utils";
-    agenix = {
-      url = "github:ryantm/agenix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -25,7 +21,6 @@
       nixpkgs,
       crane,
       flake-utils,
-      agenix,
       disko,
       deploy-rs,
     }:
@@ -176,7 +171,6 @@
           corpusCliPkg = perSystem.packages.x86_64-linux.corpus-cli;
         };
         modules = [
-          agenix.nixosModules.default
           disko.nixosModules.disko
           ./nix/host.nix
         ];

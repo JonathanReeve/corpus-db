@@ -43,7 +43,13 @@ in
     cookieSecretFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
-      description = "Path to agenix/sops secret file containing the session cookie signing secret.";
+      description = "Path to out-of-band root-only secret file (e.g. /etc/corpus-db/secrets/cookie-secret) containing the session cookie signing secret.";
+    };
+
+    environmentFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional systemd EnvironmentFile path (prefix with '-' for optional, e.g. '-/etc/corpus-db/secrets/server.env') for out-of-band secrets without storing ciphertext in Git.";
     };
 
     orcidClientId = lib.mkOption {
@@ -173,6 +179,11 @@ in
           ++ lib.optional (
             cfg.githubClientSecretFile != null
           ) "github-client-secret:${cfg.githubClientSecretFile}";
+      }
+      // lib.optionalAttrs (cfg.environmentFile != null) {
+        EnvironmentFile = cfg.environmentFile;
+      }
+      // {
 
         # Resource & security hardening
         MemoryMax = cfg.memoryMax;

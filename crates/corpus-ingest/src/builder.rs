@@ -187,6 +187,10 @@ pub fn build_snapshot(
     let mut manifestation_count = 0u64;
     let mut blob_shas: HashSet<String> = HashSet::new();
     let mut work_trackers: HashMap<String, CanonicalWorkTracker> = HashMap::new();
+    // Secondary deduplication map: `(primary_author_surname, normalized_title_or_wd_label) -> work_id`
+    // Merges duplicate editions (e.g. "Peter and Wendy" pg:26654 into wd:Q3435337 pg:16) even when
+    // PG lacks a P2034/Wikipedia link on the secondary edition.
+    let mut author_title_to_work: HashMap<(String, String), String> = HashMap::new();
 
     enum Outcome {
         Ready(Box<PreparedRecord>),
@@ -292,13 +296,58 @@ pub fn build_snapshot(
                     wd.lookup_work(pg_opt, rec.meta.wikipedia_url.as_deref(), matched_ol_key)
                 });
 
+                let primary_author_surname = rec
+                    .meta
+                    .agents
+                    .iter()
+                    .find(|(_, role)| role == "creator")
+                    .or_else(|| rec.meta.agents.first())
+                    .map(|(a, _)| extract_author_surname(&a.name))
+                    .filter(|s| s.len() >= 3);
+
+                let norm_title = normalize_title_key(&rec.meta.title);
+                let base_title = normalize_base_title_key(&rec.meta.title);
+
                 let work_id = if let Some(wd_rec) = matched_wd
                     && !wd_rec.work_qid.is_empty()
                 {
                     format!("wd:{}", wd_rec.work_qid)
+                } else if let Some(ref surname) = primary_author_surname {
+                    author_title_to_work
+                        .get(&(surname.clone(), norm_title.clone()))
+                        .or_else(|| {
+                            if is_distinctive_base_title(&base_title) {
+                                author_title_to_work.get(&(surname.clone(), base_title.clone()))
+                            } else {
+                                None
+                            }
+                        })
+                        .cloned()
+                        .unwrap_or_else(|| format!("w:{manifestation_id}"))
                 } else {
                     format!("w:{manifestation_id}")
                 };
+
+                if let Some(ref surname) = primary_author_surname {
+                    if !norm_title.is_empty() {
+                        author_title_to_work
+                            .entry((surname.clone(), norm_title))
+                            .or_insert_with(|| work_id.clone());
+                    }
+                    if is_distinctive_base_title(&base_title) {
+                        author_title_to_work
+                            .entry((surname.clone(), base_title))
+                            .or_insert_with(|| work_id.clone());
+                    }
+                    if let Some(wd_label) = matched_wd.and_then(|w| w.work_label_en.as_deref()) {
+                        let norm_wd = normalize_title_key(wd_label);
+                        if !norm_wd.is_empty() {
+                            author_title_to_work
+                                .entry((surname.clone(), norm_wd))
+                                .or_insert_with(|| work_id.clone());
+                        }
+                    }
+                }
 
                 // Canonical edition score:
                 // 1. Matches the Work's original language (Wikidata P407) so translations don't hijack Work titles
@@ -343,10 +392,20 @@ pub fn build_snapshot(
                         total_downloads: rec.meta.downloads,
                     });
 
+                // Prefer Wikidata's clean English Work label (e.g. "Odyssey", "Peter and Wendy",
+                // "The History of Tom Jones, a Foundling") for the canonical Work title so verbose
+                // edition/translation subtitles stay on the individual Manifestations.
+                let canonical_title = matched_wd
+                    .and_then(|w| w.work_label_en.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| tracker.best_title.clone());
+
                 let mut work = Work {
                     work_id: work_id.clone(),
-                    title: tracker.best_title.clone(),
-                    sort_title: normalize_sort_title(&tracker.best_title),
+                    title: canonical_title.clone(),
+                    sort_title: normalize_sort_title(&canonical_title),
                     original_pub_year: rec.meta.original_pub_year,
                     wikidata_qid: rec.meta.wikidata_qid.clone(),
                     openlibrary_key: rec.meta.openlibrary_key.clone(),
@@ -567,4 +626,19 @@ fn short_source_prefix(source_id: &str) -> &str {
         "standardebooks" => "se",
         other => other,
     }
+}
+
+/// Extract normalized primary author surname (e.g. `"Barrie, J. M. (James Matthew)"` -> `"barrie"`).
+fn extract_author_surname(name: &str) -> String {
+    let head = name.split(',').next().unwrap_or(name).trim();
+    let surname = if name.contains(',') {
+        head
+    } else {
+        head.split_whitespace().last().unwrap_or(head)
+    };
+    surname
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }

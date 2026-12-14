@@ -1,6 +1,5 @@
-# Portable NixOS VPS configuration for Corpus-DB v2 (4-8 GB RAM, 100-200 GB disk).
+# Portable NixOS VPS configuration for Corpus-DB v2 (1–4 GB RAM, 25 GB root + Vultr Block Storage).
 {
-  config,
   lib,
   pkgs,
   corpusServerPkg,
@@ -44,12 +43,8 @@ in
     vim
   ];
 
-  # Declarative secrets via agenix (populate nix/secrets/*.age before deploying)
-  age.secrets = lib.mkIf (builtins.pathExists ./secrets/cookie-secret.age) {
-    cookie-secret.file = ./secrets/cookie-secret.age;
-    orcid-client-secret.file = ./secrets/orcid-client-secret.age;
-    github-client-secret.file = ./secrets/github-client-secret.age;
-  };
+  # Secrets live ONLY on the server in /etc/corpus-db/secrets/server.env (chmod 0600, root:root)
+  # and are NEVER committed to Git. See DEPLOY.md for out-of-band provisioning over PQ-safe SSH.
 
   # Corpus-DB v2 Rust server (loopback only)
   services.corpus-db = {
@@ -59,21 +54,8 @@ in
     publicBaseUrl = "https://${domain}";
     snapshotDir = "/var/lib/corpus-db/releases/current";
     authDbPath = "/var/lib/corpus-db/state/auth.sqlite";
-    cookieSecretFile =
-      if builtins.pathExists ./secrets/cookie-secret.age then
-        config.age.secrets.cookie-secret.path
-      else
-        null;
-    orcidClientSecretFile =
-      if builtins.pathExists ./secrets/orcid-client-secret.age then
-        config.age.secrets.orcid-client-secret.path
-      else
-        null;
-    githubClientSecretFile =
-      if builtins.pathExists ./secrets/github-client-secret.age then
-        config.age.secrets.github-client-secret.path
-      else
-        null;
+    environmentFile = "-/etc/corpus-db/secrets/server.env";
+    memoryMax = "768M";
   };
 
   # Anubis Proof-of-Work challenge proxy — ONLY for human browser HTML routes
@@ -203,8 +185,9 @@ in
 
   security.sudo.wheelNeedsPassword = false;
 
-  # Allow unprivileged snapshot uploads into /var/lib/corpus-db/releases
+  # Allow unprivileged snapshot uploads into /var/lib/corpus-db/releases, and keep root-only secrets dir
   systemd.tmpfiles.rules = [
+    "d /etc/corpus-db/secrets 0700 root root -"
     "d /var/lib/corpus-db 0755 root root -"
     "d /var/lib/corpus-db/releases 0755 jon users -"
     "d /var/log/caddy 0750 caddy caddy -"

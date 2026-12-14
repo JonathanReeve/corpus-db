@@ -71,22 +71,36 @@
 
 <section class="grid-2 mt-2">
   <div class="card">
-    <h2>Access Tiers &amp; Anti-Scraper Policy</h2>
-    <ul>
-      <li><strong>Anonymous / Public:</strong> Browse metadata, facets, interactive charts, provenance, and Full Text Search (KWIC) concordance snippets.</li>
-      <li><strong>Researcher API Key (Free via ORCID / GitHub):</strong> Full clean text, normalized HTML5, chapter-level JSON, bulk Parquet/N-Quads exports, and sandboxed SPARQL — with a daily download budget (default 1,000 texts/day) to protect scholarship while blocking commercial LLM scraping.</li>
-    </ul>
-  </div>
-
-  <div class="card">
-    <h2>Active Snapshot &amp; Citation</h2>
+    <h2>Active Snapshot</h2>
     <p class="muted">
       Snapshot ID: <code>{{ stats.snapshot_id }}</code><br/>
       Built at: <code>{{ stats.built_at }}</code>
     </p>
-    <pre>Reeve, Jonathan. Corpus-DB v2 (Snapshot {{ stats.snapshot_id }}).
-https://corpus-db.org</pre>
+    <p class="muted">
+      Every Corpus-DB release is an immutable, SHA-256-verified snapshot so subcorpora and experiments stay permanently reproducible.
+    </p>
     <p class="mt-1"><a href="/docs">Explore OpenAPI 3.1 Docs &rarr;</a> &middot; <a href="/sparql">Try the SPARQL Playground &rarr;</a></p>
   </div>
+
+  <div class="card">
+    <h2>How to Cite</h2>
+    <p class="muted">Please cite both the project and the specific immutable snapshot ID used in your analysis:</p>
+    <div class="code-block mt-1">
+      <div class="code-block-header">
+        <span>Citation</span>
+        <button class="copy-btn" type="button" onclick="copySnippet(this)">Copy</button>
+      </div>
+      <pre><code>Reeve, Jonathan. Corpus-DB v2 (Snapshot {{ stats.snapshot_id }}).
+https://corpus-db.org</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="card mt-2">
+  <h2>Access Tiers &amp; Anti-Scraper Policy</h2>
+  <ul>
+    <li><strong>Anonymous / Public:</strong> Browse metadata, facets, interactive charts, provenance, and Full Text Search (KWIC) concordance snippets.</li>
+    <li><strong>Researcher API Key (Free via ORCID / GitHub):</strong> Full clean text, normalized HTML5, chapter-level JSON, bulk Parquet/N-Quads exports, and sandboxed SPARQL — with a daily download budget (default 1,000 texts/day) to protect scholarship while blocking commercial LLM scraping.</li>
+  </ul>
 </section>
 {% endblock %}

@@ -4,7 +4,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
 use corpus_core::{
-    FacetBucket, SearchHit, SegmentSummary, SnapshotStats, Subject, Work, WorkDetail, WorksFilter,
+    FacetBucket, Manifestation, SearchHit, SegmentSummary, SnapshotStats, Subject, Work,
+    WorkDetail, WorksFilter,
 };
 use serde::Deserialize;
 
@@ -29,7 +30,7 @@ pub struct AuthorPillView {
 pub struct WorkRowView {
     pub work_id: String,
     pub title: String,
-    pub original_pub_year: Option<i32>,
+    pub pub_year_display: Option<String>,
     pub wikidata_qid: Option<String>,
     pub lang_pill: Option<PillView>,
     pub authors: Vec<AuthorPillView>,
@@ -120,15 +121,23 @@ struct WorksResultsPartial {
     base_url: String,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct WorkPageQuery {
+    pub m: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "work.html")]
 struct WorkTemplate {
     detail: WorkDetail,
+    pub_year_display: Option<String>,
     primary_manifestation_id: String,
+    selected_manifestation: Option<Manifestation>,
     toc: Vec<SegmentSummary>,
     author_pills: Vec<AuthorPillView>,
     lang_pill: Option<PillView>,
     subject_pills: Vec<PillView>,
+    wikidata_statement_pills: Vec<PillView>,
 }
 
 #[derive(Template)]
@@ -150,6 +159,14 @@ fn render_template<T: Template>(tmpl: T) -> Result<Html<String>, ApiError> {
         .map_err(|e| ApiError::internal(format!("template render error: {e}")))
 }
 
+fn format_pub_year(y: i32) -> String {
+    if y < 0 {
+        format!("{} BCE", -y)
+    } else {
+        y.to_string()
+    }
+}
+
 fn subject_to_pill(s: &Subject) -> PillView {
     let enc = urlencoding::encode(&s.value);
     let href = match s.scheme.as_str() {
@@ -160,7 +177,7 @@ fn subject_to_pill(s: &Subject) -> PillView {
         _ => String::new(),
     };
     PillView {
-        label: format!("{}: {}", s.scheme, s.value),
+        label: format!("{}: {}", s.scheme.replace('_', " "), s.value),
         href,
     }
 }
@@ -201,7 +218,7 @@ fn work_to_row_view(w: Work) -> WorkRowView {
     WorkRowView {
         work_id: w.work_id,
         title: w.title,
-        original_pub_year: w.original_pub_year,
+        pub_year_display: w.original_pub_year.map(format_pub_year),
         wikidata_qid: w.wikidata_qid,
         lang_pill,
         authors,
@@ -438,22 +455,33 @@ pub async fn partial_works(
 pub async fn work_page(
     State(state): State<AppState>,
     Path(work_id): Path<String>,
+    Query(params): Query<WorkPageQuery>,
 ) -> Result<Html<String>, ApiError> {
     let snap = state.current_snapshot();
     let detail = snap.sqlite.get_work(&work_id)?;
 
-    let primary_mid = detail.work.best_manifestation_id.clone().or_else(|| {
-        detail
-            .manifestations
-            .first()
-            .map(|m| m.manifestation_id.clone())
-    });
+    let requested_mid = params.m.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let primary_mid = requested_mid
+        .filter(|req| {
+            detail
+                .manifestations
+                .iter()
+                .any(|m| m.manifestation_id == *req)
+        })
+        .map(ToString::to_string)
+        .or_else(|| detail.work.best_manifestation_id.clone())
+        .or_else(|| {
+            detail
+                .manifestations
+                .first()
+                .map(|m| m.manifestation_id.clone())
+        });
 
-    let (primary_manifestation_id, toc) = if let Some(mid) = primary_mid {
+    let (primary_manifestation_id, selected_manifestation, toc) = if let Some(mid) = primary_mid {
         let mdetail = snap.sqlite.get_manifestation(&mid)?;
-        (mid, mdetail.toc)
+        (mid, Some(mdetail.manifestation), mdetail.toc)
     } else {
-        (String::new(), Vec::new())
+        (String::new(), None, Vec::new())
     };
 
     let author_pills = detail
@@ -472,15 +500,31 @@ pub async fn work_page(
         href: format!("/browse?lang={}", urlencoding::encode(l)),
     });
 
-    let subject_pills = detail.work.subjects.iter().map(subject_to_pill).collect();
+    let pub_year_display = detail.work.original_pub_year.map(format_pub_year);
+
+    let mut subject_pills = Vec::new();
+    let mut wikidata_statement_pills = Vec::new();
+    for s in &detail.work.subjects {
+        if matches!(
+            s.scheme.as_str(),
+            "motif" | "character" | "main_subject" | "movement" | "time_period" | "form"
+        ) {
+            wikidata_statement_pills.push(subject_to_pill(s));
+        } else {
+            subject_pills.push(subject_to_pill(s));
+        }
+    }
 
     render_template(WorkTemplate {
         detail,
+        pub_year_display,
         primary_manifestation_id,
+        selected_manifestation,
         toc,
         author_pills,
         lang_pill,
         subject_pills,
+        wikidata_statement_pills,
     })
 }
 

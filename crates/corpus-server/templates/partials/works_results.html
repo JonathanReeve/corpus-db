@@ -27,7 +27,7 @@
             {% endfor %}
           </td>
           <td>
-            {% match w.original_pub_year %}
+            {% match w.pub_year_display %}
               {% when Some with (y) %}{{ y }}
               {% when None %}<span class="muted">—</span>
             {% endmatch %}
