@@ -1,7 +1,7 @@
 # Corpus-DB v2: Text Embeddings & Interactive Literary Maps Plan
 
-> **Status:** Scoped & Aligned Plan (2026-12-12)
-> **Goal:** Compute modern, long-context neural text embeddings over complete, deduplicated English novels with complete Wikidata + publication-year metadata in Corpus-DB v2, run locally on a Framework 16 AMD Radeon GPU, publish them as versioned snapshot artifacts, power `"Similar Works"` queries in Rust with zero GPU in production, and ship an interactive `/map` Literary Landscape visualization with selectable **UMAP** and **PaCMAP** layouts.
+> **Status:** Scoped & Aligned Plan (2026-12-15)
+> **Goal:** Compute modern, long-context multilingual neural text embeddings (`Qwen/Qwen3-Embedding-0.6B` / `4B`, 100+ languages, 32K context) using a temporary Vultr Cloud GPU (L40S) attached directly to our existing 150 GB Vultr Block Storage volume (zero re-transfer, ~$1–$7 total), publish them as versioned snapshot artifacts, power `"Similar Works"` queries in Rust with zero GPU in production, and ship interactive **UMAP / PaCMAP** scatter-plot visualizations for our featured subcorpora and the full corpus.
 
 ---
 
@@ -40,14 +40,14 @@ To ensure nearest-neighbor lists and UMAP clusters aren't distorted by duplicate
 1. **One manifestation per canonical `Work`:** Always embed `works.best_manifestation_id` only.
 2. **Exclude partial volumes & stubs:** Skip manifestations matching `is_partial_volume_title()` or with `bodymatter_word_count < 1,000`.
 3. **Bodymatter-only text:** Read `segments` JSON from `blobs/` and keep **only `division == "bodymatter"`** segments. Never let Project Gutenberg legal boilerplate, prefaces, tables of contents, or dedications pollute the embedding!
-4. **Staged Rollout:**
-   - **Stage 1 — Metadata-Complete Canonical English Novels (`2,160` novels; or `2,928` including all `>= 40K`-word English works with Wikidata QID + pub year — verified from `2026-12-12-pg-v3`):**
-     - `primary_language = 'en'`
-     - Resolved to a canonical Wikidata Work (`wikidata_qid IS NOT NULL`)
-     - Known `original_pub_year IS NOT NULL`
-     - Fiction / literary novel length (`bodymatter_word_count >= 40,000`, non-partial volume)
-     - Every point on the initial `/map` has rich coloring/filtering metadata (Wikidata genres, publication year/decade, author gender & nationality, LCC, LCSH)!
-   - **Stage 2 — All Complete English Novels (`17,419` works `>= 40K` words, `8,037` with pub year)** and **Stage 3 — Full Canonical Multilingual Corpus (`~70,000+` works)** sharing one multilingual embedding space.
+4. **Staged Rollout & Dedicated Per-Subcorpus Visualizations:**
+   Each stage gets its own dedicated **UMAP** and **PaCMAP** 2D projections (fit specifically on that subset so local genre/thematic neighborhoods stay crisp rather than compressed inside a global map!):
+   - **Stage 1 — Harvard Classics (English, ~115–129 curated canonical works):** First validation & showcase map, built after completing the metadata/QID/date audit in `plans/featured-subcorpora.md` (~100% verified Wikidata QIDs & BCE–1900s dates, English manifestation per work).
+   - **Stage 2 — British Novels (All Eras, ~6,091 complete English novels, 580M words):** Flagship British & Irish novel landscape across centuries.
+   - **Stage 3 — Complete English Novels (`17,419` complete English fiction works, ≥40K words):** Broad English-language novel landscape (British, American, Commonwealth, and English translations).
+   - **Stage 4 — Full Multilingual Corpus (~70,000+ complete canonical works across all languages):** Leveraging `Qwen3-Embedding`'s native **100+ language** alignment so English, French, German, Spanish, Italian, Dutch, Finnish, Russian, Greek, and Latin works share one cross-lingual semantic space!
+
+   *(Tip: On a Vultr L40S GPU, computing embeddings once for all ~70K works takes only ~2–4 hours total; Stages 1–4 then share the same master `embeddings_works.parquet` while each featured subcorpus runs its own fast UMAP + PaCMAP fit in seconds!)*
 
 ---
 
@@ -67,18 +67,29 @@ Even a 32K-token window (~24,000 words) cannot hold a full Victorian novel (*Mid
 
 ---
 
-## 5. Compute & Infrastructure: Local Framework 16 (AMD Radeon)
+## 5. Compute & Infrastructure: Vultr Cloud GPU + Existing Block Storage (or Local Framework 16)
 
-The Stage 1 subset (~2,500–3,500 complete English novels) fits comfortably on a **Framework 16 with an AMD Radeon GPU** (e.g., Radeon RX 7700S 8 GB VRAM dGPU, or Radeon 780M RDNA 3 iGPU) at **$0 cloud cost**:
+### Option A (Recommended): Temporary Vultr Cloud GPU Attached to Existing 150 GB Volume
+Because the full snapshot already lives on our **150 GB Vultr Block Storage** volume (`corpus-data`), we can attach that exact volume directly to an hourly Vultr Cloud GPU in the same datacenter—**zero extra 86 GB transfers**:
 
-- **Recommended NixOS-friendly inference stack: `llama.cpp` (`llama-server --embedding`) with Vulkan (Mesa RADV)**
-  - Why Vulkan over ROCm first? On NixOS, Mesa RADV Vulkan works out of the box on RDNA 3 AMD GPUs (`RX 7700S` / `780M`) with zero ROCm kernel/HIP version mismatch headaches (`HSA_OVERRIDE_GFX_VERSION`), and runs `Qwen3-Embedding` GGUF models at high throughput!
-  - **`Qwen3-Embedding-0.6B` (`F16` ~1.2 GB or `Q8_0` ~640 MB VRAM):** Easily fits in 8 GB VRAM with large batch sizes + 8K–16K context; embeds ~3,000 complete novels in **~15–30 minutes** locally!
-  - **`Qwen3-Embedding-4B` (`Q8_0` ~4.3 GB VRAM):** Also fits in 8 GB VRAM on the RX 7700S; embeds ~3,000 complete novels in **~60–90 minutes** locally with near-SOTA MTEB quality!
-  - *(Alternative)* PyTorch ROCm + `sentence-transformers` (if ROCm is already configured on the Framework 16).
-- **Production Serving Cost: Zero GPU!**
-  - All embeddings and 2D projections (**UMAP + PaCMAP**) are computed **offline** and saved as versioned snapshot files.
-  - Production `corpus-server` loads quantized MRL vectors (`3,500 × 256 × int8 < 1 MB RAM`, or `~18 MB` at 70K works!) directly into memory for `<5 ms` exact cosine k-NN in pure Rust.
+- **GPU Choice:** **NVIDIA L40S (48 GB VRAM, 16 vCPU, 180 GB RAM) — ~$1.67–$1.71 / hr** *(or NVIDIA A16 16 GB VRAM at ~$0.47/hr for `Qwen3-Embedding-0.6B`)*.
+- **Estimated Wall Time & Cost (L40S, `bf16` + FlashAttention / `vLLM`):**
+  - Stage 1 (*Harvard Classics*, ~129 works): **< 2 minutes** (< $0.10)
+  - Stage 2 (*British Novels*, ~6,091 works): **~20–40 minutes** (~$0.60–$1.15)
+  - Stage 3 (*Complete English Novels*, ~17,419 works): **~45–90 minutes** (~$1.30–$2.50)
+  - Stage 4 (*All ~70K multilingual canonical works*): **~2–4 hours** (~$3.50–$7.00)
+- **Zero-Transfer Swap Procedure:**
+  1. On `corpus-db`: `sudo systemctl stop corpus-db && sudo umount /var/lib/corpus-db`, then **Detach** the 150 GB volume in Vultr.
+  2. Spin up a temporary **Cloud GPU (L40S, Ubuntu 24.04 + CUDA)** in the same region, **Attach** the 150 GB volume, and `sudo mount /dev/vdb1 /mnt/corpus-db`.
+  3. Run the embedding + UMAP/PaCMAP worker script against `/mnt/corpus-db/releases/<snapshot>/`, writing `exports/embeddings_works.parquet`, `embeddings_index.bin`, and `maps/map_<slug>.json.zst` directly onto the volume.
+  4. `sudo umount /mnt/corpus-db`, **Destroy** the GPU instance immediately (halts hourly billing), re-attach the volume to `corpus-db`, and `sudo mount /var/lib/corpus-db && sudo systemctl start corpus-db`.
+
+### Option B (Local $0 Alternative): Framework 16 AMD Radeon GPU
+For small pilots (*Harvard Classics* or 500-novel benchmarks), `llama-server --embedding` over Vulkan (Mesa RADV) on a Framework 16 AMD Radeon GPU runs `Qwen3-Embedding-0.6B` / `4B (Q8_0)` locally at $0 cost.
+
+### Production Serving Cost: Zero GPU!
+- All embeddings and 2D projections (**UMAP + PaCMAP**) are computed **offline** and saved as versioned snapshot files.
+- Production `corpus-server` loads quantized MRL vectors (`70,000 × 256 × int8 ≈ 18 MB RAM`!) directly into memory for `<5 ms` exact cosine k-NN in pure Rust.
 
 ---
 
@@ -121,8 +132,8 @@ Run a **500-novel benchmark** on the Framework 16 comparing `Qwen3-Embedding-0.6
 
 ## 8. Implementation Checklist (Next Phase)
 
-1. Build a small Nix-packaged Python worker (`scripts/embed_corpus.py` or `tools/embed/`) that reads `index.sqlite` + `blobs/` (bodymatter segments only) and talks to local `llama-server --embedding` (Vulkan on Framework 16) via OpenAI-compatible `/v1/embeddings`.
-2. Run the 500-novel pilot benchmark (`Qwen3-Embedding-0.6B` vs `4B`) and inspect neighbor quality.
-3. Run Stage 1 over all metadata-complete English novels, compute both **UMAP** and **PaCMAP** 2D projections, and emit `embeddings_works.parquet`, `embeddings_index.bin`, and `map_points.json.zst`.
-4. Add `/api/v1/works/{id}/similar`, `/api/v1/map/points`, the `/works/{id}` Similar Works panel, and the interactive `/map` explorer to `corpus-server`.
+1. Apply the Harvard Classics metadata audit from `plans/featured-subcorpora.md` (100% verified QIDs, dates, deduplicated manifestations) and build the featured subcorpora manifests (`subcorpora/*.toml`).
+2. Build a clean Python embedding + dimensionality-reduction worker (`tools/embed_corpus.py`) that reads `index.sqlite` + `blobs/` (bodymatter segments only) and embeds with `Qwen/Qwen3-Embedding-0.6B` (or `4B`) via `vLLM` / `sentence-transformers` (CUDA on Vultr L40S) or `llama-server` (Vulkan on Framework 16).
+3. Run a 500-novel + Harvard Classics validation pass, then run the Vultr L40S GPU burst over all 4 stages (`harvard-classics`, `british-novels`, `english-novels`, `all-works`), writing `exports/embeddings_works.parquet`, `embeddings_index.bin`, and per-subset UMAP + PaCMAP `maps/map_<slug>.json.zst`.
+4. Add `/api/v1/works/{id}/similar`, `/api/v1/map/points?subset=...&layout=umap|pacmap`, the `/works/{id}` Similar Works panel, and the interactive `/map` explorer (also embedded on each `/subcorpora/{slug}` page!) to `corpus-server`.
 5. Draft separate `plans/stylometry-and-stylo.md` examining the R `stylo` package for a rigorous future stylometric space.
