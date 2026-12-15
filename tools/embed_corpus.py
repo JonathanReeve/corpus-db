@@ -21,6 +21,8 @@ Example (on Vultr Cloud GPU):
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import io
 import json
 import math
 import os
@@ -58,6 +60,12 @@ def is_partial_volume_title(title: str) -> bool:
     return any(m in t for m in markers)
 
 
+def zstd_read_bytes(p: Path, dctx: zstd.ZstdDecompressor) -> bytes:
+    with p.open("rb") as fh:
+        with dctx.stream_reader(fh) as reader:
+            return reader.read()
+
+
 def load_bodymatter_text(
     blob_root: Path,
     seg_sha: str | None,
@@ -67,7 +75,7 @@ def load_bodymatter_text(
     if seg_sha:
         p = blob_root / seg_sha[:2] / f"{seg_sha}.zst"
         if p.exists():
-            raw = dctx.decompress(p.read_bytes())
+            raw = zstd_read_bytes(p, dctx)
             segs = json.loads(raw)
             body = [
                 s.get("text", "")
@@ -80,7 +88,7 @@ def load_bodymatter_text(
     if txt_sha:
         p = blob_root / txt_sha[:2] / f"{txt_sha}.zst"
         if p.exists():
-            return dctx.decompress(p.read_bytes()).decode("utf-8", errors="replace").strip()
+            return zstd_read_bytes(p, dctx).decode("utf-8", errors="replace").strip()
     return ""
 
 
@@ -450,7 +458,7 @@ def embed_all_works(
     )
     print(f"Loading {model_name} on {device} ({dtype})...", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(model_name, padding_side="left")
-    model = AutoModel.from_pretrained(model_name, torch_dtype=dtype).to(device)
+    model = AutoModel.from_pretrained(model_name, dtype=dtype).to(device)
     model.eval()
 
     # Load checkpoint if resuming
@@ -544,28 +552,43 @@ def embed_all_works(
         np.savez(tmp, work_ids=np.asarray(ids), vectors=vecs, chunk_counts=ccs, dispersions=disps)
         os.replace(tmp, checkpoint_path)
 
-    for idx, w in enumerate(pending, 1):
-        text = load_bodymatter_text(blob_root, w["seg_sha"], w["txt_sha"], dctx)
+    # Prefetch & decompress blobs across 8 CPU threads so the GPU stays at 100% utilization.
+    def prep_work(w: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[int]] | None:
+        local_dctx = zstd.ZstdDecompressor()
+        text = load_bodymatter_text(blob_root, w["seg_sha"], w["txt_sha"], local_dctx)
         if len(text) < 200:
-            continue
+            return None
         chs = chunk_text_stratified(text, chunk_chars=chunk_chars, max_chunks=max_chunks)
         if not chs:
-            continue
-        work_buffer.append((w, chs, [len(c) for c in chs]))
-        chunk_buffer.extend(chs)
+            return None
+        return (w, chs, [len(c) for c in chs])
 
-        if len(chunk_buffer) >= batch_size * 4:
-            flush_buffer()
-            if processed_since_ck >= 500:
-                save_checkpoint()
-                processed_since_ck = 0
-                elapsed = time.time() - t0
-                rate = idx / max(elapsed, 1e-3)
-                eta_min = (len(pending) - idx) / max(rate, 1e-3) / 60.0
-                print(
-                    f"[{idx:,d}/{len(pending):,d}] {rate:.1f} works/s | elapsed {elapsed/60:.1f}m | ETA {eta_min:.1f}m",
-                    flush=True,
-                )
+    idx = 0
+    window = 256
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        for start in range(0, len(pending), window):
+            batch_works = pending[start : start + window]
+            prepped = list(pool.map(prep_work, batch_works))
+            for item in prepped:
+                idx += 1
+                if item is None:
+                    continue
+                w, chs, lens = item
+                work_buffer.append((w, chs, lens))
+                chunk_buffer.extend(chs)
+
+                if len(chunk_buffer) >= batch_size * 8:
+                    flush_buffer()
+                    if processed_since_ck >= 1000:
+                        save_checkpoint()
+                        processed_since_ck = 0
+                        elapsed = time.time() - t0
+                        rate = idx / max(elapsed, 1e-3)
+                        eta_min = (len(pending) - idx) / max(rate, 1e-3) / 60.0
+                        print(
+                            f"[{idx:,d}/{len(pending):,d}] {rate:.1f} works/s | elapsed {elapsed/60:.1f}m | ETA {eta_min:.1f}m",
+                            flush=True,
+                        )
 
     flush_buffer()
     save_checkpoint()

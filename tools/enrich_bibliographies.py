@@ -618,6 +618,229 @@ def run_wikipedia_bibliographies(con: sqlite3.Connection, out_path: Path) -> int
     return len(raw_matches)
 
 
+def extract_bibliography_sections(wikitext: str) -> str:
+    """Extract only `== Works ==` / `== Bibliography ==` / `== Novels ==` / `== Selected works ==`
+    sections from an author's main Wikipedia biography article so biographical dates don't pollute."""
+    lines = wikitext.splitlines()
+    out: list[str] = []
+    in_bib = False
+    bib_level = 2
+    keep_kw = (
+        "bibliograph",
+        "works",
+        "novels",
+        "publications",
+        "short stories",
+        "poems",
+        "plays",
+        "writings",
+        "fiction",
+        "books",
+    )
+    skip_kw = (
+        "references",
+        "external links",
+        "see also",
+        "further reading",
+        "notes",
+        "adaptations",
+        "filmography",
+        "biography",
+        "early life",
+        "personal life",
+        "legacy",
+        "honors",
+        "awards",
+        "criticism",
+        "style",
+        "themes",
+    )
+
+    for line in lines:
+        m = re.match(r"^(={2,4})\s*([^=]+?)\s*\1\s*$", line)
+        if m:
+            lvl = len(m.group(1))
+            heading = m.group(2).strip().lower()
+            if any(k in heading for k in skip_kw):
+                in_bib = False
+            elif any(k in heading for k in keep_kw):
+                in_bib = True
+                bib_level = lvl
+                continue
+            elif in_bib and lvl <= bib_level:
+                in_bib = False
+        elif in_bib:
+            out.append(line)
+    return "\n".join(out)
+
+
+def resolve_author_qids_to_enwiki(qids: list[str]) -> dict[str, str]:
+    """Batch-resolve author Wikidata QIDs to English Wikipedia article titles via wbgetentities."""
+    out: dict[str, str] = {}
+    unique = sorted(set(qids))
+    for i in range(0, len(unique), 50):
+        chunk = unique[i : i + 50]
+        params = {
+            "action": "wbgetentities",
+            "ids": "|".join(chunk),
+            "props": "sitelinks",
+            "sitefilter": "enwiki",
+            "format": "json",
+        }
+        url = "https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode(params)
+        try:
+            data = http_get_json(url)
+        except Exception:
+            continue
+        for qid, ent in data.get("entities", {}).items():
+            title = ent.get("sitelinks", {}).get("enwiki", {}).get("title")
+            if title:
+                out[qid] = title
+        time.sleep(0.15)
+    return out
+
+
+def run_wikipedia_author_bios(
+    con: sqlite3.Connection,
+    out_path: Path,
+    max_authors: int = 1200,
+) -> int:
+    """Extract publication years & QIDs from `== Works ==` / `== Bibliography ==` sections
+    of author Wikipedia biography pages (e.g., https://en.wikipedia.org/wiki/Theodore_Dreiser)."""
+    rows = con.execute(
+        """
+        SELECT a.wikidata_qid, a.name, a.birth_year, a.death_year,
+               w.work_id, w.title, w.original_pub_year, w.wikidata_qid, w.total_downloads
+        FROM works w
+        JOIN work_agents wa ON wa.work_id = w.work_id AND wa.role = 'creator'
+        JOIN agents a ON a.agent_id = wa.agent_id
+        WHERE a.wikidata_qid IS NOT NULL
+          AND (w.original_pub_year IS NULL OR w.wikidata_qid IS NULL)
+        """
+    ).fetchall()
+
+    by_aq: dict[str, dict[str, Any]] = {}
+    for aq, aname, by, dy, wid, title, py, wq, dl in rows:
+        info = by_aq.setdefault(
+            aq, {"name": aname, "birth": by, "death": dy, "downloads": 0, "works": []}
+        )
+        info["downloads"] += dl or 0
+        info["works"].append(
+            {
+                "work_id": wid,
+                "title": title,
+                "pub_year": py,
+                "wikidata_qid": wq,
+                "norm": norm_title(title),
+                "norm_main": norm_title_main(title),
+            }
+        )
+
+    top_aqs = sorted(by_aq.keys(), key=lambda q: by_aq[q]["downloads"], reverse=True)
+    if max_authors > 0:
+        top_aqs = top_aqs[:max_authors]
+
+    print(
+        f"[Pass 3: Wikipedia Author Bio Works Sections] Resolving enwiki articles for top {len(top_aqs):,d} authors...",
+        flush=True,
+    )
+    aq_to_title = resolve_author_qids_to_enwiki(top_aqs)
+    print(f"  Resolved {len(aq_to_title):,d} author enwiki articles", flush=True)
+
+    title_to_aq = {t: aq for aq, t in aq_to_title.items()}
+    titles = list(title_to_aq.keys())
+    raw_matches: list[dict[str, Any]] = []
+    wikilinks_to_resolve: list[str] = []
+
+    for i in range(0, len(titles), 25):
+        batch = titles[i : i + 25]
+        params = {
+            "action": "query",
+            "titles": "|".join(batch),
+            "prop": "revisions",
+            "rvprop": "content",
+            "rvslots": "main",
+            "format": "json",
+            "formatversion": "2",
+        }
+        url = WIKIPEDIA_API + "?" + urllib.parse.urlencode(params)
+        try:
+            data = http_get_json(url)
+        except Exception:
+            continue
+
+        for p in data.get("query", {}).get("pages", []):
+            ptitle = p.get("title", "")
+            aq = title_to_aq.get(ptitle)
+            if not aq:
+                continue
+            revs = p.get("revisions", [])
+            if not revs:
+                continue
+            wt = revs[0].get("slots", {}).get("main", {}).get("content", "")
+            bib_wt = extract_bibliography_sections(wt)
+            if not bib_wt.strip():
+                continue
+            entries = parse_bibliography_wikitext(bib_wt)
+            if not entries:
+                continue
+
+            ainfo = by_aq[aq]
+            by_norm: dict[str, tuple[int, str | None, str]] = {}
+            for disp, yr, link in entries:
+                if not valid_year_for_author(yr, ainfo["birth"], ainfo["death"]):
+                    continue
+                nt = norm_title(disp)
+                if len(nt) < 3:
+                    continue
+                if nt not in by_norm or yr < by_norm[nt][0]:
+                    by_norm[nt] = (yr, link, disp)
+
+            page_url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(ptitle.replace(" ", "_"))
+            for w in ainfo["works"]:
+                hit = by_norm.get(w["norm"]) or (
+                    by_norm.get(w["norm_main"]) if len(w["norm_main"]) >= 5 else None
+                )
+                if not hit:
+                    continue
+                yr, link, disp = hit
+                if w["pub_year"] is None or (w["wikidata_qid"] is None and link):
+                    if link:
+                        wikilinks_to_resolve.append(link)
+                    raw_matches.append(
+                        {
+                            "pass": "wikipedia_author_bio",
+                            "work_id": w["work_id"],
+                            "author_qid": aq,
+                            "author_name": ainfo["name"],
+                            "matched_title": disp,
+                            "wikilink": link,
+                            "pub_year": yr,
+                            "source_type": "wikipedia_author_bio",
+                            "source_url": page_url,
+                        }
+                    )
+        time.sleep(0.15)
+
+    print(
+        f"  Parsed {len(raw_matches):,d} bio-section matches; resolving {len(set(wikilinks_to_resolve)):,d} links to QIDs...",
+        flush=True,
+    )
+    qid_map = resolve_wp_titles_to_qids(wikilinks_to_resolve)
+
+    with open(out_path, "a", encoding="utf-8") as out_f:
+        for rec in raw_matches:
+            link = rec.pop("wikilink", None)
+            rec["matched_qid"] = qid_map.get(link) if link else None
+            out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    print(
+        f"  Author bio sections complete: {len(raw_matches):,d} enrichments ({sum(1 for r in raw_matches if r['matched_qid']):,d} with QIDs)",
+        flush=True,
+    )
+    return len(raw_matches)
+
+
 def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
     """Apply logged enrichments cleanly to meta.sqlite & index.sqlite with provenance tags."""
     # Aggregate best enrichment per work_id (prefer Wikidata author->works for QID, earliest valid year)
@@ -625,7 +848,11 @@ def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
     with open(ndjson_path, encoding="utf-8") as f:
         for line in f:
             rec = json.loads(line)
-            if rec.get("pass") not in ("wikidata_author_works", "wikipedia_bibliography"):
+            if rec.get("pass") not in (
+                "wikidata_author_works",
+                "wikipedia_bibliography",
+                "wikipedia_author_bio",
+            ):
                 continue
             wid = rec["work_id"]
             cur = best_by_wid.setdefault(
@@ -727,6 +954,7 @@ def main() -> None:
     ap.add_argument("--max-authors", type=int, default=2500, help="Top N Wikidata authors by downloads (0 = all)")
     ap.add_argument("--skip-wikidata", action="store_true")
     ap.add_argument("--skip-wikipedia", action="store_true")
+    ap.add_argument("--author-bios", type=int, default=0, help="Run Pass 3 on top N author Wikipedia bio pages")
     ap.add_argument("--apply", action="store_true", help="Apply NDJSON enrichment to meta.sqlite & index.sqlite")
     args = ap.parse_args()
 
@@ -735,6 +963,8 @@ def main() -> None:
         run_wikidata_author_works(con, args.out, max_authors=args.max_authors)
     if not args.skip_wikipedia:
         run_wikipedia_bibliographies(con, args.out)
+    if args.author_bios > 0:
+        run_wikipedia_author_bios(con, args.out, max_authors=args.author_bios)
     con.close()
 
     if args.apply:
