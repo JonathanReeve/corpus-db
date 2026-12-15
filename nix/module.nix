@@ -120,6 +120,12 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    users.users.corpus-db = {
+      isSystemUser = true;
+      group = "corpus-db";
+    };
+    users.groups.corpus-db = { };
+
     systemd.services.corpus-db = {
       description = "Corpus-DB v2 Literary Corpus Server";
       after = [ "network.target" ];
@@ -167,8 +173,9 @@ in
         Restart = "on-failure";
         RestartSec = "3s";
 
-        DynamicUser = true;
-        StateDirectory = "corpus-db";
+        User = "corpus-db";
+        Group = "corpus-db";
+        StateDirectory = "corpus-db/state";
         StateDirectoryMode = "0750";
 
         LoadCredential =
