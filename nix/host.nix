@@ -99,10 +99,13 @@ in
     };
   };
 
-  # Caddy reverse proxy: auto-TLS, JSON access logs, .php probe drop, split API vs browser traffic
+  # Caddy reverse proxy: auto-TLS (ECDSA P-384), JSON access logs, .php probe drop, split API vs browser traffic
   services.caddy = {
     enable = true;
     logFormat = "level INFO";
+    globalConfig = ''
+      key_type p384
+    '';
     virtualHosts.${domain} = {
       extraConfig = ''
         encode zstd gzip
