@@ -1,6 +1,7 @@
-# Portable NixOS VPS configuration for Corpus-DB v2 (1–4 GB RAM, 25 GB root + Vultr Block Storage).
+# Portable NixOS VPS configuration for Corpus-DB v2 (2 GB+ RAM, 55 GB root + optional Vultr Block Storage).
 {
   lib,
+  modulesPath,
   pkgs,
   corpusServerPkg,
   corpusCliPkg,
@@ -10,14 +11,21 @@ let
   domain = "corpus-db.org";
   anubisPort = 8923;
   appPort = 8080;
+  sshKeys = [
+    "ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEAuEaxTj1/UVvyXMOMq354epTabzXPPqRCQDlo/vXXHQgqZ9dd4lTU/ol5g59Rmd80WFHvzJFSieJ1a0weXJ8wu9xY6gbjitGaKPlyFQZfwynXeC8jwTRDgih5fjYXBbnIRtRvpSiXkC+jAH019UbgiFRr9Fg5g582iFpXYiIpa2dLnXRs0Sz6sbzoeJL0t566Zt/s8QvfBfzlXvM9AFkHdO+Z88LS4Hh8BN75+9tpkrrQQNOium2gqhHKGpCP0Xf6zPVYJYfpGFOhjKYnl2jihAwHLPHb+dcGdq4Uyj59SEJBtsRPvu3+82X8vFdUmdE22uTzFaw8JJ+rNuYfiAf/tw== jon.reeve@gmail.com"
+    "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDqm3Uw8BKvlpTxvcPFUYt3uQ8V72odts2hqStl7CgZ8G4hXlQIc6m1BWaePq1beRCIHEj+h4Of5XiA/nsUk080ff6FwTM6i82P4TE59sbn4Qwtwu/+xNHUO6j3kfIRhR3amIsEeRdpDaX42YvVqVtquCNHQmcqeTSNqfwUKkZKP51tNqvGumPGbtcnQEYEeGOrOv0LOQ4YC83zjnOSYuWfwZ9QxI0FNi9QGG61BtZWmv2pML+AjuGKwaXQsGkFk2Z0JYCyQdYYeOq6jWrefdAAzbPUN9p8QSP5890tS7GgC9f8yQCspz7Ru92/9JO7pM9CthF/PLYIQHa7YIUvLNBN jon@jon-laptop"
+  ];
 in
 {
   imports = [
+    (modulesPath + "/profiles/qemu-guest.nix")
     ./module.nix
     ./disko.nix
   ];
 
   networking.hostName = "corpus-db";
+  networking.useDHCP = lib.mkDefault true;
+  services.qemuGuest.enable = true;
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 
@@ -30,6 +38,25 @@ in
   zramSwap = {
     enable = true;
     memoryPercent = 25;
+  };
+
+  swapDevices = [
+    {
+      device = "/var/lib/swapfile";
+      size = 2048;
+    }
+  ];
+
+  # Attached Vultr Block Storage volume (formatted with `mkfs.ext4 -L corpus-data /dev/vdb1`).
+  # `nofail` lets the host boot cleanly even before the volume is attached/formatted.
+  fileSystems."/var/lib/corpus-db" = {
+    device = "/dev/disk/by-label/corpus-data";
+    fsType = "ext4";
+    options = [
+      "noatime"
+      "nofail"
+      "x-systemd.device-timeout=5s"
+    ];
   };
 
   environment.systemPackages = with pkgs; [
@@ -55,7 +82,7 @@ in
     snapshotDir = "/var/lib/corpus-db/releases/current";
     authDbPath = "/var/lib/corpus-db/state/auth.sqlite";
     environmentFile = "-/etc/corpus-db/secrets/server.env";
-    memoryMax = "768M";
+    memoryMax = "1536M";
   };
 
   # Anubis Proof-of-Work challenge proxy — ONLY for human browser HTML routes
@@ -174,13 +201,12 @@ in
     ];
   };
 
+  users.users.root.openssh.authorizedKeys.keys = sshKeys;
+
   users.users.jon = {
     isNormalUser = true;
     extraGroups = [ "wheel" ];
-    openssh.authorizedKeys.keys = [
-      "ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEAuEaxTj1/UVvyXMOMq354epTabzXPPqRCQDlo/vXXHQgqZ9dd4lTU/ol5g59Rmd80WFHvzJFSieJ1a0weXJ8wu9xY6gbjitGaKPlyFQZfwynXeC8jwTRDgih5fjYXBbnIRtRvpSiXkC+jAH019UbgiFRr9Fg5g582iFpXYiIpa2dLnXRs0Sz6sbzoeJL0t566Zt/s8QvfBfzlXvM9AFkHdO+Z88LS4Hh8BN75+9tpkrrQQNOium2gqhHKGpCP0Xf6zPVYJYfpGFOhjKYnl2jihAwHLPHb+dcGdq4Uyj59SEJBtsRPvu3+82X8vFdUmdE22uTzFaw8JJ+rNuYfiAf/tw== jon.reeve@gmail.com"
-      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDqm3Uw8BKvlpTxvcPFUYt3uQ8V72odts2hqStl7CgZ8G4hXlQIc6m1BWaePq1beRCIHEj+h4Of5XiA/nsUk080ff6FwTM6i82P4TE59sbn4Qwtwu/+xNHUO6j3kfIRhR3amIsEeRdpDaX42YvVqVtquCNHQmcqeTSNqfwUKkZKP51tNqvGumPGbtcnQEYEeGOrOv0LOQ4YC83zjnOSYuWfwZ9QxI0FNi9QGG61BtZWmv2pML+AjuGKwaXQsGkFk2Z0JYCyQdYYeOq6jWrefdAAzbPUN9p8QSP5890tS7GgC9f8yQCspz7Ru92/9JO7pM9CthF/PLYIQHa7YIUvLNBN jon@jon-laptop"
-    ];
+    openssh.authorizedKeys.keys = sshKeys;
   };
 
   security.sudo.wheelNeedsPassword = false;
