@@ -89,6 +89,15 @@ MERGE_RULES = [
         "Shakespeare's Sonnets",
         1609,
     ),
+    # --- Wikimedia list-article mismatches (Q13406463) merged into true canonical works ---
+    (["wd:Q6600332"], "wd:Q326914", "Q326914", "The Adventures of Tom Sawyer", 1876),
+    (
+        ["wd:Q784337", "wd:Q6645761"],
+        "wd:Q8258",
+        "Q8258",
+        "One Thousand and One Nights",
+        None,
+    ),
 ]
 
 # Direct date/title fixes for works already at their canonical work_id

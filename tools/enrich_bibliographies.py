@@ -289,11 +289,16 @@ SELECT ?author ?work ?label ?alt ?pub ?inc WHERE {{
     return matched_total
 
 
-def fetch_category_bibliography_pages(max_depth: int = 2) -> list[str]:
-    """Recursively list all Wikipedia bibliography pages under Category:Bibliographies_by_writer."""
+def fetch_category_bibliography_pages(max_depth: int = 3) -> list[str]:
+    """Recursively list all Wikipedia bibliography pages under Category:Bibliographies_by_writer
+    (including nationality/genre subcategories down to depth 3) and related lists-of-works categories."""
     pages: set[str] = set()
     visited_cats: set[str] = set()
-    queue: list[tuple[str, int]] = [("Category:Bibliographies_by_writer", 0)]
+    queue: list[tuple[str, int]] = [
+        ("Category:Bibliographies_by_writer", 0),
+        ("Category:Lists_of_books_by_author", 0),
+        ("Category:Lists_of_short_stories_by_author", 0),
+    ]
 
     while queue:
         cat, depth = queue.pop(0)
@@ -313,84 +318,129 @@ def fetch_category_bibliography_pages(max_depth: int = 2) -> list[str]:
             if cmcontinue:
                 params["cmcontinue"] = cmcontinue
             url = WIKIPEDIA_API + "?" + urllib.parse.urlencode(params)
-            data = http_get_json(url)
+            try:
+                data = http_get_json(url)
+            except Exception:
+                break
             for m in data.get("query", {}).get("categorymembers", []):
                 ns = m.get("ns")
                 title = m.get("title", "")
                 if ns == 0:
                     pages.add(title)
                 elif ns == 14 and depth < max_depth:
-                    if "bibliograph" in title.lower():
+                    tl = title.lower()
+                    if any(k in tl for k in ("bibliograph", "works by", "books by", "stories by", "poems by")):
                         queue.append((title, depth + 1))
             cmcontinue = data.get("continue", {}).get("cmcontinue")
             if not cmcontinue:
                 break
-            time.sleep(0.1)
+            time.sleep(0.08)
 
     return sorted(pages)
 
 
 def author_from_bib_title(page_title: str) -> str | None:
-    """Extract author name from titles like 'Wilkie Collins bibliography' or 'List of works by Jane Austen'."""
-    m = re.match(r"^(.+?)\s+bibliography$", page_title, flags=re.IGNORECASE)
-    if m:
-        return m.group(1).strip()
-    m = re.match(
-        r"^(?:Bibliography|List of works|Works)\s+(?:of|by)\s+(.+)$",
-        page_title,
-        flags=re.IGNORECASE,
-    )
-    if m:
-        return m.group(1).strip()
+    """Extract author name from Wikipedia bibliography & list-of-works page titles."""
+    patterns = [
+        r"^(.+?)\s+bibliography$",
+        r"^(?:Bibliography|Works|Publications)\s+(?:of|by)\s+(.+)$",
+        r"^List of (?:the )?(?:published |complete |dramatic |literary |poetic |fictional )?(?:works|books|novels|short stories|stories|poems|plays|writings|essays|publications)\s+(?:of|by)\s+(.+)$",
+        r"^List of (.+?)\s+(?:dramatic |literary |poetic |complete )?(?:works|books|novels|short stories|poems|plays|writings)$",
+    ]
+    for pat in patterns:
+        m = re.match(pat, page_title, flags=re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
     return None
 
 
 def parse_bibliography_wikitext(wikitext: str) -> list[tuple[str, int, str | None]]:
-    """Extract (title, year, optional_wikilink_target) entries from Wikipedia bibliography bullets & table rows."""
+    """Extract (title, year, optional_wikilink_target) entries from Wikipedia bibliography
+    bullet lists AND multi-line wikitable rows (`|-` blocks)."""
     entries: list[tuple[str, int, str | None]] = []
 
+    def extract_title(text: str) -> tuple[str, str | None] | None:
+        # Prefer italicized wikilink: ''[[Target|Display]]'' or ''[[Target]]''
+        m = re.search(r"''\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]''", text)
+        if m:
+            return (m.group(2) or m.group(1)).strip(), m.group(1).strip()
+        # Italicized plain title: ''The New Magdalen''
+        m = re.search(r"''([^'\[\]{}|]{3,120})''", text)
+        if m:
+            return m.group(1).strip(), None
+        # Quoted wikilink: "[[Target|Display]]"
+        m = re.search(r"\"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\"", text)
+        if m:
+            return (m.group(2) or m.group(1)).strip(), m.group(1).strip()
+        # Plain quoted title: "Title"
+        m = re.search(r"\"([^\"\[\]{}|]{3,120})\"", text)
+        if m:
+            return m.group(1).strip(), None
+        # Bare wikilink in first table cell: [[Target|Display]]
+        m = re.search(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]", text)
+        if m:
+            target = m.group(1).strip()
+            if not target.lower().startswith(("file:", "image:", "category:")):
+                return (m.group(2) or m.group(1)).strip(), target
+        return None
+
+    # 1. Parse multi-line wikitable rows split by `|-`
+    for table in re.findall(r"\{\|.*?\|\}", wikitext, flags=re.DOTALL):
+        for row_block in re.split(r"\n\|-[^\n]*", table)[1:]:
+            # Collect table cells (split on `\n|` or `||`)
+            cells: list[str] = []
+            for raw_line in row_block.splitlines():
+                ls = raw_line.strip()
+                if not ls or ls.startswith("!") or ls.startswith("|}"):
+                    continue
+                if ls.startswith("|"):
+                    ls = ls[1:]
+                for part in ls.split("||"):
+                    # Strip leading cell attributes like `style="..." | `
+                    if "|" in part and "[[" not in part.split("|", 1)[0]:
+                        part = part.split("|", 1)[1]
+                    cells.append(part.strip())
+            if len(cells) < 2:
+                continue
+            # Look for a year in any of the first 4 cells, and a title in another of the first 3 cells
+            year: int | None = None
+            year_idx = -1
+            for idx, c in enumerate(cells[:4]):
+                # Strip <ref>...</ref> so citation years don't override publication year
+                clean_c = re.sub(r"<ref[^>]*>.*?</ref>", "", c, flags=re.DOTALL)
+                ym = re.search(r"\b(1[4-9]\d{2})\b", clean_c)
+                if ym and int(ym.group(1)) <= 1950:
+                    year = int(ym.group(1))
+                    year_idx = idx
+                    break
+            if year is None:
+                continue
+            for idx, c in enumerate(cells[:3]):
+                if idx == year_idx:
+                    continue
+                clean_c = re.sub(r"<ref[^>]*>.*?</ref>", "", c, flags=re.DOTALL)
+                t = extract_title(clean_c)
+                if t:
+                    entries.append((t[0], year, t[1]))
+                    break
+
+    # 2. Parse bullet lists (`* ...` / `** ...`)
     for line in wikitext.splitlines():
         s = line.strip()
-        if not s:
+        if not s.startswith("*"):
             continue
-        # Match bullet lines (`* ''[[Title|Display]]'' (1859)`) or table rows (`| ''[[Title]]'' || 1859`)
-        if not (s.startswith("*") or s.startswith("|")):
-            continue
-        # Extract earliest 4-digit year on the line (1450..1950)
-        ym = re.search(r"\b(1[4-9]\d{2})\b", s)
+        clean_s = re.sub(r"<ref[^>]*>.*?</ref>", "", s, flags=re.DOTALL)
+        # Strip <br> notes after the main bullet item so note years don't pollute
+        head = re.split(r"<br\s*/?>", clean_s, maxsplit=1, flags=re.IGNORECASE)[0]
+        ym = re.search(r"\b(1[4-9]\d{2})\b", head)
         if not ym:
             continue
         year = int(ym.group(1))
         if year > 1950:
             continue
-
-        # Prefer italicized wikilink: ''[[Target|Display]]'' or ''[[Target]]''
-        m = re.search(r"''\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]''", s)
-        if m:
-            target = m.group(1).strip()
-            display = (m.group(2) or m.group(1)).strip()
-            entries.append((display, year, target))
-            continue
-
-        # Italicized plain title: ''The Woman in White'' (1859)
-        m = re.search(r"''([^'\[\]{}|]{3,120})''", s)
-        if m:
-            entries.append((m.group(1).strip(), year, None))
-            continue
-
-        # Quoted short story/poem title with wikilink: "[[Title|Display]]" (1859)
-        m = re.search(r"\"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\"", s)
-        if m:
-            target = m.group(1).strip()
-            display = (m.group(2) or m.group(1)).strip()
-            entries.append((display, year, target))
-            continue
-
-        # Plain quoted title at start of bullet: * "Title" (1859)
-        m = re.search(r"^\*+\s*\"([^\"\[\]{}|]{3,120})\"", s)
-        if m:
-            entries.append((m.group(1).strip(), year, None))
-            continue
+        t = extract_title(head)
+        if t:
+            entries.append((t[0], year, t[1]))
 
     return entries
 
@@ -433,8 +483,8 @@ def resolve_wp_titles_to_qids(titles: list[str]) -> dict[str, str]:
 
 def run_wikipedia_bibliographies(con: sqlite3.Connection, out_path: Path) -> int:
     """Fetch Category:Bibliographies_by_writer pages matching Corpus-DB authors and parse dates/QIDs."""
-    print("[Pass 2: Wikipedia Category:Bibliographies_by_writer] Discovering bibliography pages...", flush=True)
-    pages = fetch_category_bibliography_pages(max_depth=2)
+    print("[Pass 2: Wikipedia Category:Bibliographies_by_writer (depth 4)] Discovering bibliography pages...", flush=True)
+    pages = fetch_category_bibliography_pages(max_depth=4)
     print(f"  Discovered {len(pages):,d} Wikipedia bibliography pages", flush=True)
 
     # Index Corpus-DB authors by normalized name
