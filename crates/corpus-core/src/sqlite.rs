@@ -16,9 +16,13 @@ use crate::model::{
 pub const CORPUS_INDEX_SCHEMA: &str = include_str!("../../../migrations/corpus_index.sql");
 
 /// Pooled SQLite + FTS5 index wrapper.
+/// When a compact companion `meta.sqlite` (all tables except `texts_fts`) sits alongside
+/// `index.sqlite`, read-only metadata queries run against `meta_pool` so they stay warm in the
+/// OS page cache without seeking across a multi-gigabyte FTS5 index on HDD-tier block storage.
 #[derive(Clone)]
 pub struct SqliteIndex {
     pool: Pool<SqliteConnectionManager>,
+    meta_pool: Pool<SqliteConnectionManager>,
 }
 
 impl SqliteIndex {
@@ -40,7 +44,8 @@ impl SqliteIndex {
             let conn = pool.get()?;
             conn.execute_batch(CORPUS_INDEX_SCHEMA)?;
         }
-        Ok(Self { pool })
+        let meta_pool = pool.clone();
+        Ok(Self { pool, meta_pool })
     }
 
     /// Finalize a freshly built snapshot index for immutable read-only serving.
@@ -56,6 +61,7 @@ impl SqliteIndex {
     }
 
     /// Open an immutable snapshot index in strictly read-only pooled mode.
+    /// Automatically uses a compact companion `meta.sqlite` alongside `index.sqlite` if present.
     pub fn open_read_only(path: &Path) -> CoreResult<Self> {
         if !path.exists() {
             return Err(CoreError::NotFound(format!(
@@ -67,10 +73,25 @@ impl SqliteIndex {
         let manager = SqliteConnectionManager::file(path)
             .with_flags(flags)
             .with_init(|conn| conn.execute_batch("PRAGMA query_only = ON;"));
-        let pool = Pool::builder().max_size(16).build(manager)?;
+        let pool = Pool::builder().max_size(8).build(manager)?;
         // Verify connectivity eagerly.
         let _ = pool.get()?;
-        Ok(Self { pool })
+
+        let meta_path = path.with_file_name("meta.sqlite");
+        let meta_pool = if meta_path.exists() {
+            let meta_mgr = SqliteConnectionManager::file(&meta_path)
+                .with_flags(flags)
+                .with_init(|conn| {
+                    conn.execute_batch("PRAGMA query_only = ON; PRAGMA cache_size = -16000;")
+                });
+            let mp = Pool::builder().max_size(16).build(meta_mgr)?;
+            let _ = mp.get()?;
+            mp
+        } else {
+            pool.clone()
+        };
+
+        Ok(Self { pool, meta_pool })
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> CoreResult<()> {
@@ -83,7 +104,7 @@ impl SqliteIndex {
     }
 
     pub fn get_meta(&self, key: &str) -> CoreResult<Option<String>> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let val = conn
             .query_row(
                 "SELECT value FROM snapshot_meta WHERE key = ?1",
@@ -474,7 +495,7 @@ impl SqliteIndex {
             format!("WHERE {}", where_clauses.join(" AND "))
         };
 
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let count_sql = format!("SELECT COUNT(*) FROM works w {base_where}");
         let total_estimate: i64 =
             conn.query_row(&count_sql, rusqlite::params_from_iter(values.iter()), |r| {
@@ -540,7 +561,7 @@ impl SqliteIndex {
     }
 
     pub fn get_work(&self, work_id: &str) -> CoreResult<WorkDetail> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let mut work = conn
             .query_row(
                 "SELECT work_id, title, sort_title, original_pub_year, wikidata_qid,
@@ -579,7 +600,7 @@ impl SqliteIndex {
     }
 
     pub fn get_manifestation(&self, manifestation_id: &str) -> CoreResult<ManifestationDetail> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let manifestation = conn
             .query_row(
                 "SELECT manifestation_id, expression_id, work_id, source_id, source_record_id,
@@ -695,7 +716,7 @@ impl SqliteIndex {
 
     pub fn facets(&self, field: &str, limit: usize) -> CoreResult<Vec<FacetBucket>> {
         let limit = limit.clamp(1, 200) as i64;
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
 
         let sql = match field.trim().to_ascii_lowercase().as_str() {
             "subjects" | "lcsh" => {
@@ -750,7 +771,7 @@ impl SqliteIndex {
     }
 
     pub fn stats(&self) -> CoreResult<SnapshotStats> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let snapshot_id = self
             .get_meta("snapshot_id")?
             .unwrap_or_else(|| "unknown".to_string());
@@ -779,7 +800,7 @@ impl SqliteIndex {
 
     /// Compute rich aggregated statistics & rankings for the `/stats` visualization dashboard.
     pub fn compute_charts(&self) -> CoreResult<CorpusCharts> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
 
         let query_metrics = |order_col: &str| -> CoreResult<Vec<WorkMetric>> {
             let sql = format!(
@@ -983,7 +1004,7 @@ impl SqliteIndex {
     }
 
     pub fn all_works(&self) -> CoreResult<Vec<Work>> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let mut stmt = conn.prepare(
             "SELECT work_id, title, sort_title, original_pub_year, wikidata_qid,
                     openlibrary_key, viaf_id, primary_language, description,
@@ -1001,7 +1022,7 @@ impl SqliteIndex {
     }
 
     pub fn all_manifestations(&self) -> CoreResult<Vec<Manifestation>> {
-        let conn = self.pool.get()?;
+        let conn = self.meta_pool.get()?;
         let mut stmt = conn.prepare(
             "SELECT manifestation_id, expression_id, work_id, source_id, source_record_id,
                     source_url, title, language, license_spdx, license_category,

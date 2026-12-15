@@ -103,6 +103,7 @@ pub fn build_router(state: AppState) -> Router {
 pub async fn serve(config: ServerConfig) -> Result<()> {
     let bind: SocketAddr = config.bind;
     let state = AppState::initialize(config)?;
+    state.spawn_cache_warmup();
     let reload_state = state.clone();
 
     // Spawn SIGHUP watcher for zero-downtime blue/green snapshot reloads on Unix.
@@ -114,7 +115,10 @@ pub async fn serve(config: ServerConfig) -> Result<()> {
         };
         while sighup.recv().await.is_some() {
             match reload_state.reload_snapshot() {
-                Ok(id) => info!(snapshot_id = %id, "SIGHUP snapshot reload complete"),
+                Ok(id) => {
+                    info!(snapshot_id = %id, "SIGHUP snapshot reload complete");
+                    reload_state.spawn_cache_warmup();
+                }
                 Err(e) => {
                     error!(error = %e, "SIGHUP snapshot reload failed; keeping previous snapshot")
                 }

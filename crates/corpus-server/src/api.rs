@@ -272,8 +272,12 @@ pub async fn list_works(
     Query(filter): Query<WorksFilter>,
 ) -> Result<Json<Page<Work>>, ApiError> {
     check_anon_rate_limit(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let page = snap.sqlite.list_works(&filter)?;
+    let page = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.sqlite.list_works(&filter)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("works worker failed: {e}")))??;
     Ok(Json(page))
 }
 
@@ -294,8 +298,13 @@ pub async fn get_work(
     Path(work_id): Path<String>,
 ) -> Result<Response, ApiError> {
     check_anon_rate_limit(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let detail = snap.sqlite.get_work(&work_id)?;
+    let base_url = state.config.public_base_url.clone();
+    let detail = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.sqlite.get_work(&work_id)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("work worker failed: {e}")))??;
 
     let wants_jsonld = headers
         .get(header::ACCEPT)
@@ -303,7 +312,7 @@ pub async fn get_work(
         .is_some_and(|a| a.contains("application/ld+json"));
 
     if wants_jsonld {
-        let ld = detail.to_jsonld(&state.config.public_base_url);
+        let ld = detail.to_jsonld(&base_url);
         let body =
             serde_json::to_string_pretty(&ld).map_err(|e| ApiError::internal(e.to_string()))?;
         return Ok((
@@ -333,8 +342,12 @@ pub async fn get_manifestation(
     Path(id): Path<String>,
 ) -> Result<Json<ManifestationDetail>, ApiError> {
     check_anon_rate_limit(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let detail = snap.sqlite.get_manifestation(&id)?;
+    let detail = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.sqlite.get_manifestation(&id)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("manifestation worker failed: {e}")))??;
     Ok(Json(detail))
 }
 
@@ -384,8 +397,13 @@ pub async fn get_facets(
     Query(q): Query<FacetQuery>,
 ) -> Result<Json<Vec<FacetBucket>>, ApiError> {
     check_anon_rate_limit(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let buckets = snap.sqlite.facets(&field, q.limit.unwrap_or(50))?;
+    let limit = q.limit.unwrap_or(50);
+    let buckets = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.sqlite.facets(&field, limit)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("facets worker failed: {e}")))??;
     Ok(Json(buckets))
 }
 
@@ -424,8 +442,14 @@ pub async fn get_manifestation_text(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let authed = require_api_key(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let text = snap.load_plain_text(&id)?;
+    let id_for_read = id.clone();
+    let st_read = state.clone();
+    let text = tokio::task::spawn_blocking(move || {
+        let snap = st_read.current_snapshot();
+        snap.load_plain_text(&id_for_read)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("text worker failed: {e}")))??;
     let quota = consume_budget(&state, &authed, &format!("text:{id}"))?;
 
     let mut resp = (
@@ -456,8 +480,14 @@ pub async fn get_manifestation_html(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let authed = require_api_key(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let html = snap.load_clean_html(&id)?;
+    let id_for_read = id.clone();
+    let st_read = state.clone();
+    let html = tokio::task::spawn_blocking(move || {
+        let snap = st_read.current_snapshot();
+        snap.load_clean_html(&id_for_read)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("html worker failed: {e}")))??;
     let quota = consume_budget(&state, &authed, &format!("html:{id}"))?;
 
     let mut resp = (
@@ -488,8 +518,14 @@ pub async fn get_manifestation_chapters(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let authed = require_api_key(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let segs = snap.load_segments(&id)?;
+    let id_for_read = id.clone();
+    let st_read = state.clone();
+    let segs = tokio::task::spawn_blocking(move || {
+        let snap = st_read.current_snapshot();
+        snap.load_segments(&id_for_read)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("chapters worker failed: {e}")))??;
     let quota = consume_budget(&state, &authed, &format!("chapters:{id}"))?;
 
     let mut resp = Json(segs).into_response();
@@ -518,8 +554,14 @@ pub async fn get_manifestation_chapter_by_idx(
     Path((id, idx)): Path<(String, usize)>,
 ) -> Result<Response, ApiError> {
     let authed = require_api_key(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let segs = snap.load_segments(&id)?;
+    let id_for_read = id.clone();
+    let st_read = state.clone();
+    let segs = tokio::task::spawn_blocking(move || {
+        let snap = st_read.current_snapshot();
+        snap.load_segments(&id_for_read)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("chapter worker failed: {e}")))??;
     let seg = segs
         .into_iter()
         .nth(idx)
@@ -548,8 +590,14 @@ pub async fn get_manifestation_tei(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let authed = require_api_key(&state, &headers)?;
-    let snap = state.current_snapshot();
-    let tei = snap.load_tei(&id)?;
+    let id_for_read = id.clone();
+    let st_read = state.clone();
+    let tei = tokio::task::spawn_blocking(move || {
+        let snap = st_read.current_snapshot();
+        snap.load_tei(&id_for_read)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("tei worker failed: {e}")))??;
     let quota = consume_budget(&state, &authed, &format!("tei:{id}"))?;
 
     let mut resp = (

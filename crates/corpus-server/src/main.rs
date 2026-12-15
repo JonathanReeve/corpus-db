@@ -84,7 +84,7 @@ fn read_secret_file(path: Option<PathBuf>, fallback_env: &str) -> Option<String>
         .filter(|s| !s.trim().is_empty())
 }
 
-#[tokio::main]
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 

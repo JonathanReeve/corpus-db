@@ -273,11 +273,13 @@ pub async fn robots_txt() -> Response {
 }
 
 pub async fn home_page(State(state): State<AppState>) -> Result<Html<String>, ApiError> {
-    let snap = state.current_snapshot();
-    let stats = snap.sqlite.stats()?;
+    let triple_count = state.current_snapshot().manifest.triple_count;
+    let stats = tokio::task::spawn_blocking(move || state.cached_stats())
+        .await
+        .map_err(|e| ApiError::internal(format!("stats worker failed: {e}")))??;
     render_template(HomeTemplate {
         stats,
-        triple_count: snap.manifest.triple_count,
+        triple_count,
     })
 }
 
@@ -286,11 +288,13 @@ pub async fn about_page() -> Result<Html<String>, ApiError> {
 }
 
 pub async fn stats_page(State(state): State<AppState>) -> Result<Html<String>, ApiError> {
-    let snap = state.current_snapshot();
-    let stats = snap.sqlite.stats()?;
+    let triple_count = state.current_snapshot().manifest.triple_count;
+    let stats = tokio::task::spawn_blocking(move || state.cached_stats())
+        .await
+        .map_err(|e| ApiError::internal(format!("stats worker failed: {e}")))??;
     render_template(StatsTemplate {
         stats,
-        triple_count: snap.manifest.triple_count,
+        triple_count,
     })
 }
 
@@ -336,8 +340,10 @@ pub async fn search_page(
 ) -> Result<Html<String>, ApiError> {
     let query = params.q.unwrap_or_default();
     let lang = params.lang.unwrap_or_default();
-    let snap = state.current_snapshot();
-    let languages = snap.sqlite.facets("languages", 30)?;
+    let st_lang = state.clone();
+    let languages = tokio::task::spawn_blocking(move || st_lang.cached_languages())
+        .await
+        .map_err(|e| ApiError::internal(format!("languages worker failed: {e}")))??;
     let (hits, error_msg, elapsed_ms) = run_kwic_search(&state, &query, &lang).await;
     render_template(SearchTemplate {
         query,
@@ -399,15 +405,21 @@ pub async fn browse_page(
     State(state): State<AppState>,
     Query(filter): Query<WorksFilter>,
 ) -> Result<Html<String>, ApiError> {
-    let snap = state.current_snapshot();
-    let page = snap.sqlite.list_works(&filter)?;
-    let languages = snap.sqlite.facets("languages", 30)?;
     let base_url = state
         .config
         .public_base_url
         .trim_end_matches('/')
         .to_string();
     let api_url = build_api_url(&base_url, &filter);
+    let filter_for_query = filter.clone();
+    let (page, languages) = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        let page = snap.sqlite.list_works(&filter_for_query)?;
+        let languages = state.cached_languages()?;
+        Ok::<_, corpus_core::CoreError>((page, languages))
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("browse worker failed: {e}")))??;
     let works = page.items.into_iter().map(work_to_row_view).collect();
 
     render_template(BrowseTemplate {
@@ -434,14 +446,18 @@ pub async fn partial_works(
     State(state): State<AppState>,
     Query(filter): Query<WorksFilter>,
 ) -> Result<Html<String>, ApiError> {
-    let snap = state.current_snapshot();
-    let page = snap.sqlite.list_works(&filter)?;
     let base_url = state
         .config
         .public_base_url
         .trim_end_matches('/')
         .to_string();
     let api_url = build_api_url(&base_url, &filter);
+    let page = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.sqlite.list_works(&filter)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("works worker failed: {e}")))??;
     let works = page.items.into_iter().map(work_to_row_view).collect();
 
     render_template(WorksResultsPartial {
@@ -457,32 +473,50 @@ pub async fn work_page(
     Path(work_id): Path<String>,
     Query(params): Query<WorkPageQuery>,
 ) -> Result<Html<String>, ApiError> {
-    let snap = state.current_snapshot();
-    let detail = snap.sqlite.get_work(&work_id)?;
+    let requested_mid = params
+        .m
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let (detail, primary_manifestation_id, selected_manifestation, toc) =
+        tokio::task::spawn_blocking(move || {
+            let snap = state.current_snapshot();
+            let detail = snap.sqlite.get_work(&work_id)?;
 
-    let requested_mid = params.m.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let primary_mid = requested_mid
-        .filter(|req| {
-            detail
-                .manifestations
-                .iter()
-                .any(|m| m.manifestation_id == *req)
+            let primary_mid = requested_mid
+                .as_deref()
+                .filter(|req| {
+                    detail
+                        .manifestations
+                        .iter()
+                        .any(|m| m.manifestation_id == *req)
+                })
+                .map(ToString::to_string)
+                .or_else(|| detail.work.best_manifestation_id.clone())
+                .or_else(|| {
+                    detail
+                        .manifestations
+                        .first()
+                        .map(|m| m.manifestation_id.clone())
+                });
+
+            let (primary_manifestation_id, selected_manifestation, toc) =
+                if let Some(mid) = primary_mid {
+                    let mdetail = snap.sqlite.get_manifestation(&mid)?;
+                    (mid, Some(mdetail.manifestation), mdetail.toc)
+                } else {
+                    (String::new(), None, Vec::new())
+                };
+            Ok::<_, corpus_core::CoreError>((
+                detail,
+                primary_manifestation_id,
+                selected_manifestation,
+                toc,
+            ))
         })
-        .map(ToString::to_string)
-        .or_else(|| detail.work.best_manifestation_id.clone())
-        .or_else(|| {
-            detail
-                .manifestations
-                .first()
-                .map(|m| m.manifestation_id.clone())
-        });
-
-    let (primary_manifestation_id, selected_manifestation, toc) = if let Some(mid) = primary_mid {
-        let mdetail = snap.sqlite.get_manifestation(&mid)?;
-        (mid, Some(mdetail.manifestation), mdetail.toc)
-    } else {
-        (String::new(), None, Vec::new())
-    };
+        .await
+        .map_err(|e| ApiError::internal(format!("work worker failed: {e}")))??;
 
     let author_pills = detail
         .work
