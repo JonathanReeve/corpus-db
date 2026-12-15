@@ -1,0 +1,20 @@
+{
+  "slug": "shakespeare",
+  "title": "Shakespeare Complete Works",
+  "subtitle": "All 38 canonical plays, the Sonnets, and narrative poems—deduplicated from over 100 Project Gutenberg Quarto, Folio, and individual-play editions into 44 canonical Works.",
+  "provenance": "Curated canonical list of 44 individual William Shakespeare works (38 plays + Sonnets + Venus and Adonis, The Rape of Lucrece, A Lover's Complaint, The Passionate Pilgrim, The Phoenix and the Turtle). Every work resolves to its canonical Wikidata QID with verified 1592–1623 Quarto/First Folio publication dates; omnibus Complete Works and multi-volume Cambridge editions are excluded to prevent double-counting.",
+  "kind": "curated",
+  "preferred_language": "en",
+  "map_slug": "all-works",
+  "browse_query": "author=Shakespeare",
+  "work_ids": [
+    "wd:Q272169", "wd:Q1066765", "wd:Q1236216", "wd:Q1398793", "wd:Q1241754", "wd:Q631855",
+    "wd:Q649562", "wd:Q652011", "wd:Q83186", "wd:Q1232349", "wd:Q128610", "wd:Q495954",
+    "wd:Q215750", "wd:Q1199790", "wd:Q104871", "wd:Q130851", "wd:Q206400", "wd:Q1196220",
+    "wd:Q41567", "wd:Q844836", "wd:Q181598", "wd:Q1195233", "wd:Q584729", "wd:Q662550",
+    "wd:Q183304", "wd:Q672059", "wd:Q53590", "wd:Q26833", "wd:Q506865", "wd:Q606830",
+    "wd:Q237572", "wd:Q463126", "wd:Q730212", "wd:Q643236", "wd:Q661222", "wd:Q130283",
+    "wd:Q665446", "wd:Q506505", "wd:Q332387", "wd:Q86440", "wd:Q232042", "wd:Q743194",
+    "wd:Q284641", "wd:Q221211"
+  ]
+}

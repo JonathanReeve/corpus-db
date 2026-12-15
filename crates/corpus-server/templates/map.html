@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Interactive Literary Map — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Interactive Literary Landscape</h1>
+  <p class="lead">
+    Explore thematic and generic neighborhoods across canonical works using long-context neural text embeddings
+    (<code>Qwen3-Embedding</code>, bodymatter only) projected into 2D with both <strong>UMAP</strong> (crisp local clusters)
+    and <strong>PaCMAP</strong> (global macro-structure).
+  </p>
+</section>
+
+{% if available_maps.is_empty() %}
+<div class="card">
+  <h2>Embeddings &amp; Literary Maps Pending Generation</h2>
+  <p>
+    Snapshot <code>{{ snapshot_id }}</code> does not yet include precomputed <code>maps/map_&lt;slug&gt;.json.zst</code>
+    projection files. Once the GPU embedding run finishes and publishes artifacts to this snapshot, interactive maps for
+    <strong>The Harvard Classics</strong>, <strong>British Novels</strong>, <strong>Complete English Novels</strong>,
+    and <strong>All Works</strong> will appear here automatically.
+  </p>
+  <p class="muted">
+    Meanwhile, explore the curated <a href="/subcorpora">Featured Subcorpora &rarr;</a> or <a href="/stats">Corpus Statistics &rarr;</a>.
+  </p>
+</div>
+{% else %}
+<div class="card">
+  <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; margin-bottom:0.75rem;">
+    <label style="display:flex; align-items:center; gap:0.4rem; margin:0;">
+      <strong>Corpus:</strong>
+      <select id="map-subset-select" style="width:auto; min-width:190px;">
+        {% for slug in available_maps %}
+        <option value="{{ slug }}" {% if *slug == initial_subset %}selected{% endif %}>{{ slug }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <div id="full-map-root" data-subset="{{ initial_subset }}" style="height:680px;">
+    {% include "partials/map_widget.html" %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

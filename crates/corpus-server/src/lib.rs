@@ -40,6 +40,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(web::home_page))
         .route("/about", get(web::about_page))
         .route("/stats", get(web::stats_page))
+        .route("/subcorpora", get(web::subcorpora_page))
+        .route("/subcorpora/{slug}", get(web::subcorpus_page))
+        .route("/map", get(web::map_page))
         .route("/search", get(web::search_page))
         .route("/partials/search", get(web::partial_search))
         .route("/browse", get(web::browse_page))
@@ -65,6 +68,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/openapi.json", get(api::openapi_json))
         .route("/api/v1/works", get(api::list_works))
         .route("/api/v1/works/{work_id}", get(api::get_work))
+        .route("/api/v1/works/{work_id}/similar", get(api::similar_works))
+        .route("/api/v1/subcorpora", get(api::list_subcorpora))
+        .route("/api/v1/subcorpora/{slug}", get(api::get_subcorpus))
+        .route("/api/v1/map/subsets", get(api::list_map_subsets))
+        .route("/api/v1/map/points", get(api::get_map_points))
         .route("/api/v1/manifestations/{id}", get(api::get_manifestation))
         .route(
             "/api/v1/manifestations/{id}/text",
@@ -446,10 +454,19 @@ mod tests {
         for path in [
             "/api/v1/openapi.json",
             "/api/v1/stats/charts",
+            "/api/v1/subcorpora",
+            "/api/v1/subcorpora/british-novels",
+            "/api/v1/subcorpora/harvard-classics",
+            "/api/v1/map/subsets",
+            "/api/v1/works/wd:Q170583/similar",
             "/docs",
             "/",
             "/about",
             "/stats",
+            "/subcorpora",
+            "/subcorpora/harvard-classics",
+            "/subcorpora/british-novels",
+            "/map",
             "/search?q=Netherfield",
             "/partials/search?q=Netherfield",
             "/browse",

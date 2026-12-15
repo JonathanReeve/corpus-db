@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+
+{% block title %}{{ summary.title }} — Featured Subcorpus — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<p><a href="/subcorpora">&larr; All Featured Subcorpora</a></p>
+
+<section class="hero">
+  <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:0.75rem;">
+    <h1 style="margin:0;">{{ summary.title }}</h1>
+    <span class="badge {% if summary.kind == "curated" %}badge-ok{% endif %}">{{ summary.kind }}</span>
+  </div>
+  <p class="lead mt-1">{{ summary.subtitle }}</p>
+  <p class="muted" style="font-size:0.93rem;"><strong>Provenance &amp; Selection:</strong> {{ summary.provenance }}</p>
+  <div class="mt-1" style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center;">
+    <a class="btn" href="{{ browse_href }}">Open in Subcorpus Builder</a>
+    {% if has_map %}
+    <a class="btn btn-secondary" href="/map?subset={{ map_slug }}">Open Full-Screen Literary Map</a>
+    {% endif %}
+    <a class="btn btn-secondary" href="/api/v1/subcorpora/{{ summary.slug }}">API JSON</a>
+  </div>
+</section>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-value">{{ summary.work_count }}</div>
+    <div class="stat-label">Canonical Works</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ total_words_display }}</div>
+    <div class="stat-label">Total Words</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ year_span_display }}</div>
+    <div class="stat-label">Historical Span</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ pub_year_pct }}% / {{ wikidata_pct }}%</div>
+    <div class="stat-label">Dated / Wikidata Linked</div>
+  </div>
+</div>
+
+{% if has_map %}
+<div class="card mt-2">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+    <h2 style="margin:0;">Semantic Literary Map (UMAP / PaCMAP)</h2>
+    <a href="/map?subset={{ map_slug }}">Full-screen explorer &rarr;</a>
+  </div>
+  <p class="muted" style="font-size:0.88rem; margin-top:0.3rem;">
+    Each point is a canonical work embedded from its bodymatter text. Hover for details, scroll to zoom, drag to pan, click any point to inspect the work.
+  </p>
+  <div id="embedded-map-root" data-subset="{{ map_slug }}" style="height:460px;">
+    {% include "partials/map_widget.html" %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card mt-2">
+  <h2>Included Works ({{ summary.work_count }} total)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Title</th>
+        <th>Author(s)</th>
+        <th>Year</th>
+        <th>Lang</th>
+        <th>Subjects &amp; Tags</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for w in works %}
+      <tr>
+        <td>
+          <a href="/works/{{ w.work_id }}"><strong>{{ w.title }}</strong></a>
+          {% match w.wikidata_qid %}
+            {% when Some with (q) %}
+              <a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ q }}" target="_blank" rel="noopener">{{ q }}</a>
+            {% when None %}
+          {% endmatch %}
+        </td>
+        <td>
+          {% for a in w.authors %}
+            <a href="{{ a.href }}">{{ a.name }}</a>{% if !loop.last %}; {% endif %}
+          {% endfor %}
+        </td>
+        <td>{% match w.pub_year_display %}{% when Some with (y) %}{{ y }}{% when None %}—{% endmatch %}</td>
+        <td>
+          {% match w.lang_pill %}
+            {% when Some with (lp) %}<a class="badge badge-link" href="{{ lp.href }}">{{ lp.label }}</a>{% when None %}—{% endmatch %}
+        </td>
+        <td>
+          {% for p in w.pills %}
+            {% if !p.href.is_empty() %}
+              <a class="badge badge-link" href="{{ p.href }}">{{ p.label }}</a>
+            {% else %}
+              <span class="badge">{{ p.label }}</span>
+            {% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="mt-2" style="display:flex; justify-content:space-between; align-items:center;">
+    {% match prev_offset %}
+      {% when Some with (po) %}<a class="btn btn-secondary" href="/subcorpora/{{ summary.slug }}?offset={{ po }}">&larr; Previous</a>{% when None %}<span></span>
+    {% endmatch %}
+    <span class="muted">Showing offset {{ offset }} of {{ summary.work_count }}</span>
+    {% match next_offset %}
+      {% when Some with (no) %}<a class="btn btn-secondary" href="/subcorpora/{{ summary.slug }}?offset={{ no }}">Next &rarr;</a>{% when None %}<span></span>
+    {% endmatch %}
+  </div>
+</div>
+
+<div class="card mt-2">
+  <h2>Reproducible Download Snippets</h2>
+  <p class="muted">Fetch all metadata (public) or download clean full texts for every work in this subcorpus (requires a free <a href="/account">researcher API key</a>).</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span>Python — Download metadata &amp; full texts</span>
+      <button type="button" class="copy-btn" onclick="copySnippet(this)">Copy</button>
+    </div>
+    <pre><code class="language-python">import os, pathlib, requests
+
+BASE = "{{ base_url }}"
+API_KEY = os.environ["CORPUS_API_KEY"]
+headers = {"X-API-Key": API_KEY}
+out = pathlib.Path("{{ summary.slug }}")
+out.mkdir(exist_ok=True)
+
+offset = 0
+while True:
+    resp = requests.get(f"{BASE}/api/v1/subcorpora/{{ summary.slug }}", params={"limit": 200, "offset": offset}).json()
+    items = resp["works"]["items"]
+    for w in items:
+        mid = w.get("best_manifestation_id")
+        if not mid:
+            continue
+        txt = requests.get(f"{BASE}/api/v1/manifestations/{mid}/text", headers=headers)
+        if txt.ok:
+            (out / f"{w['work_id'].replace(':', '_')}.txt").write_text(txt.text, encoding="utf-8")
+    if not resp["works"].get("next_cursor"):
+        break
+    offset = int(resp["works"]["next_cursor"])</code></pre>
+  </div>
+
+  <div class="code-block mt-1">
+    <div class="code-header">
+      <span>Nushell — Inspect subcorpus &amp; save table</span>
+      <button type="button" class="copy-btn" onclick="copySnippet(this)">Copy</button>
+    </div>
+    <pre><code class="language-bash">http get "{{ base_url }}/api/v1/subcorpora/{{ summary.slug }}?limit=200"
+  | get works.items
+  | select work_id title original_pub_year primary_language best_manifestation_id
+  | save {{ summary.slug }}.csv</code></pre>
+  </div>
+
+  <div class="code-block mt-1">
+    <div class="code-header">
+      <span>curl — Fetch JSON manifest &amp; works</span>
+      <button type="button" class="copy-btn" onclick="copySnippet(this)">Copy</button>
+    </div>
+    <pre><code class="language-bash">curl -s "{{ base_url }}/api/v1/subcorpora/{{ summary.slug }}?limit=200" | jq '.summary'</code></pre>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <h2>How to Cite</h2>
+  <p>
+    Reeve, Jonathan. <em>Corpus-DB v2: {{ summary.title }}</em> (Snapshot <code>{{ snapshot_id }}</code>,
+    {{ summary.work_count }} canonical works, {{ total_words_display }} words).
+    <code>{{ base_url }}/subcorpora/{{ summary.slug }}</code>.
+  </p>
+</div>
+{% endblock %}

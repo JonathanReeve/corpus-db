@@ -4,8 +4,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
 use corpus_core::{
-    FacetBucket, Manifestation, SearchHit, SegmentSummary, SnapshotStats, Subject, Work,
-    WorkDetail, WorksFilter,
+    FacetBucket, Manifestation, SearchHit, SegmentSummary, SimilarWorkHit, SnapshotStats,
+    SubcorpusSummary, Subject, Work, WorkDetail, WorksFilter, find_subcorpus,
 };
 use serde::Deserialize;
 
@@ -47,6 +47,72 @@ pub struct KwicHitView {
     pub snippet_html: String,
 }
 
+pub struct SimilarWorkView {
+    pub work_id: String,
+    pub title: String,
+    pub authors: String,
+    pub pub_year_display: Option<String>,
+    pub similarity_pct: u8,
+    pub similarity_str: String,
+}
+
+pub struct SubcorpusCardView {
+    pub slug: String,
+    pub title: String,
+    pub subtitle: String,
+    pub kind: String,
+    pub work_count: i64,
+    pub total_words_display: String,
+    pub year_span_display: String,
+    pub pub_year_pct: u8,
+    pub wikidata_pct: u8,
+    pub has_map: bool,
+    pub map_slug: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SubcorpusPageQuery {
+    pub offset: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct MapPageQuery {
+    pub subset: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "subcorpora.html")]
+struct SubcorporaTemplate {
+    cards: Vec<SubcorpusCardView>,
+    snapshot_id: String,
+}
+
+#[derive(Template)]
+#[template(path = "subcorpus.html")]
+struct SubcorpusTemplate {
+    summary: SubcorpusSummary,
+    total_words_display: String,
+    year_span_display: String,
+    pub_year_pct: u8,
+    wikidata_pct: u8,
+    works: Vec<WorkRowView>,
+    offset: usize,
+    next_offset: Option<usize>,
+    prev_offset: Option<usize>,
+    has_map: bool,
+    map_slug: String,
+    browse_href: String,
+    base_url: String,
+    snapshot_id: String,
+}
+
+#[derive(Template)]
+#[template(path = "map.html")]
+struct MapTemplate {
+    available_maps: Vec<String>,
+    initial_subset: String,
+    snapshot_id: String,
+}
 #[derive(Debug, Default, Deserialize)]
 pub struct SearchPageQuery {
     pub q: Option<String>,
@@ -138,6 +204,8 @@ struct WorkTemplate {
     lang_pill: Option<PillView>,
     subject_pills: Vec<PillView>,
     wikidata_statement_pills: Vec<PillView>,
+    similar_works: Vec<SimilarWorkView>,
+    embeddings_model: Option<String>,
 }
 
 #[derive(Template)]
@@ -164,6 +232,46 @@ fn format_pub_year(y: i32) -> String {
         format!("{} BCE", -y)
     } else {
         y.to_string()
+    }
+}
+
+fn format_word_count(words: i64) -> String {
+    if words >= 1_000_000_000 {
+        format!("{:.2}B", words as f64 / 1_000_000_000.0)
+    } else if words >= 1_000_000 {
+        format!("{:.1}M", words as f64 / 1_000_000.0)
+    } else if words >= 1_000 {
+        format!("{:.1}K", words as f64 / 1_000.0)
+    } else {
+        words.to_string()
+    }
+}
+
+fn format_year_span(min_y: Option<i32>, max_y: Option<i32>) -> String {
+    match (min_y, max_y) {
+        (Some(a), Some(b)) if a == b => format_pub_year(a),
+        (Some(a), Some(b)) => format!("{} – {}", format_pub_year(a), format_pub_year(b)),
+        _ => "—".to_string(),
+    }
+}
+
+fn pct_of(part: i64, total: i64) -> u8 {
+    if total <= 0 {
+        0
+    } else {
+        ((part * 100) / total).clamp(0, 100) as u8
+    }
+}
+
+fn similar_hit_to_view(h: SimilarWorkHit) -> SimilarWorkView {
+    let clamped = h.cosine_similarity.clamp(0.0, 1.0);
+    SimilarWorkView {
+        work_id: h.work_id,
+        title: h.title,
+        authors: h.authors,
+        pub_year_display: h.original_pub_year.map(format_pub_year),
+        similarity_pct: (clamped * 100.0).round() as u8,
+        similarity_str: format!("{:.3}", h.cosine_similarity),
     }
 }
 
@@ -295,6 +403,140 @@ pub async fn stats_page(State(state): State<AppState>) -> Result<Html<String>, A
     render_template(StatsTemplate {
         stats,
         triple_count,
+    })
+}
+
+pub async fn subcorpora_page(State(state): State<AppState>) -> Result<Html<String>, ApiError> {
+    let snap = state.current_snapshot();
+    let snapshot_id = snap.manifest.snapshot_id.clone();
+    let available_maps = snap.available_maps();
+    let subs = tokio::task::spawn_blocking(move || state.cached_subcorpora())
+        .await
+        .map_err(|e| ApiError::internal(format!("subcorpora worker failed: {e}")))??;
+    let cards = subs
+        .into_iter()
+        .map(|s| {
+            let map_slug = s.map_slug.clone().unwrap_or_default();
+            let has_map = !map_slug.is_empty() && available_maps.contains(&map_slug);
+            SubcorpusCardView {
+                slug: s.slug,
+                title: s.title,
+                subtitle: s.subtitle,
+                kind: s.kind,
+                work_count: s.work_count,
+                total_words_display: format_word_count(s.total_words),
+                year_span_display: format_year_span(s.min_year, s.max_year),
+                pub_year_pct: pct_of(s.with_pub_year, s.work_count),
+                wikidata_pct: pct_of(s.with_wikidata, s.work_count),
+                has_map,
+                map_slug,
+            }
+        })
+        .collect();
+    render_template(SubcorporaTemplate { cards, snapshot_id })
+}
+
+pub async fn subcorpus_page(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<SubcorpusPageQuery>,
+) -> Result<Html<String>, ApiError> {
+    let spec = find_subcorpus(&slug)
+        .ok_or_else(|| ApiError::not_found(format!("featured subcorpus `{slug}`")))?;
+    let offset = q.offset.unwrap_or(0);
+    let page_size = 50usize;
+    let base_url = state
+        .config
+        .public_base_url
+        .trim_end_matches('/')
+        .to_string();
+    let snap_meta = state.current_snapshot();
+    let snapshot_id = snap_meta.manifest.snapshot_id.clone();
+    let available_maps = snap_meta.available_maps();
+
+    let (summary, page) = tokio::task::spawn_blocking(move || {
+        let summary = state
+            .cached_subcorpora()?
+            .into_iter()
+            .find(|s| s.slug == spec.slug)
+            .map(Ok)
+            .unwrap_or_else(|| state.current_snapshot().sqlite.subcorpus_summary(spec))?;
+        let page = state
+            .current_snapshot()
+            .sqlite
+            .query_subcorpus(spec, page_size, offset)?;
+        Ok::<_, corpus_core::CoreError>((summary, page))
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("subcorpus worker failed: {e}")))??;
+
+    let map_slug = summary.map_slug.clone().unwrap_or_default();
+    let has_map = !map_slug.is_empty() && available_maps.contains(&map_slug);
+    let browse_href = match summary.browse_query.as_deref() {
+        Some(bq) if !bq.is_empty() => format!("/browse?{bq}"),
+        _ => "/browse".to_string(),
+    };
+    let next_offset = if (offset + page.items.len()) < (page.total_estimate.max(0) as usize) {
+        Some(offset + page_size)
+    } else {
+        None
+    };
+    let prev_offset = if offset > 0 {
+        Some(offset.saturating_sub(page_size))
+    } else {
+        None
+    };
+    let total_words_display = format_word_count(summary.total_words);
+    let year_span_display = format_year_span(summary.min_year, summary.max_year);
+    let pub_year_pct = pct_of(summary.with_pub_year, summary.work_count);
+    let wikidata_pct = pct_of(summary.with_wikidata, summary.work_count);
+    let works = page.items.into_iter().map(work_to_row_view).collect();
+
+    render_template(SubcorpusTemplate {
+        summary,
+        total_words_display,
+        year_span_display,
+        pub_year_pct,
+        wikidata_pct,
+        works,
+        offset,
+        next_offset,
+        prev_offset,
+        has_map,
+        map_slug,
+        browse_href,
+        base_url,
+        snapshot_id,
+    })
+}
+
+pub async fn map_page(
+    State(state): State<AppState>,
+    Query(q): Query<MapPageQuery>,
+) -> Result<Html<String>, ApiError> {
+    let snap = state.current_snapshot();
+    let snapshot_id = snap.manifest.snapshot_id.clone();
+    let available_maps = snap.available_maps();
+    let initial_subset = q
+        .subset
+        .filter(|s| available_maps.contains(s))
+        .or_else(|| {
+            [
+                "harvard-classics",
+                "british-novels",
+                "english-novels",
+                "all-works",
+            ]
+            .iter()
+            .find(|s| available_maps.iter().any(|m| m == *s))
+            .map(|s| (*s).to_string())
+        })
+        .or_else(|| available_maps.first().cloned())
+        .unwrap_or_default();
+    render_template(MapTemplate {
+        available_maps,
+        initial_subset,
+        snapshot_id,
     })
 }
 
@@ -479,44 +721,69 @@ pub async fn work_page(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
-    let (detail, primary_manifestation_id, selected_manifestation, toc) =
-        tokio::task::spawn_blocking(move || {
-            let snap = state.current_snapshot();
-            let detail = snap.sqlite.get_work(&work_id)?;
+    let (
+        detail,
+        primary_manifestation_id,
+        selected_manifestation,
+        toc,
+        similar_works,
+        embeddings_model,
+    ) = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        let detail = snap.sqlite.get_work(&work_id)?;
 
-            let primary_mid = requested_mid
-                .as_deref()
-                .filter(|req| {
-                    detail
-                        .manifestations
-                        .iter()
-                        .any(|m| m.manifestation_id == *req)
-                })
-                .map(ToString::to_string)
-                .or_else(|| detail.work.best_manifestation_id.clone())
-                .or_else(|| {
-                    detail
-                        .manifestations
-                        .first()
-                        .map(|m| m.manifestation_id.clone())
-                });
+        let primary_mid = requested_mid
+            .as_deref()
+            .filter(|req| {
+                detail
+                    .manifestations
+                    .iter()
+                    .any(|m| m.manifestation_id == *req)
+            })
+            .map(ToString::to_string)
+            .or_else(|| detail.work.best_manifestation_id.clone())
+            .or_else(|| {
+                detail
+                    .manifestations
+                    .first()
+                    .map(|m| m.manifestation_id.clone())
+            });
 
-            let (primary_manifestation_id, selected_manifestation, toc) =
-                if let Some(mid) = primary_mid {
-                    let mdetail = snap.sqlite.get_manifestation(&mid)?;
-                    (mid, Some(mdetail.manifestation), mdetail.toc)
-                } else {
-                    (String::new(), None, Vec::new())
-                };
-            Ok::<_, corpus_core::CoreError>((
-                detail,
-                primary_manifestation_id,
-                selected_manifestation,
-                toc,
-            ))
-        })
-        .await
-        .map_err(|e| ApiError::internal(format!("work worker failed: {e}")))??;
+        let (primary_manifestation_id, selected_manifestation, toc) = if let Some(mid) = primary_mid
+        {
+            let mdetail = snap.sqlite.get_manifestation(&mid)?;
+            (mid, Some(mdetail.manifestation), mdetail.toc)
+        } else {
+            (String::new(), None, Vec::new())
+        };
+
+        let (similar_works, embeddings_model) = if let Some(ref idx) = snap.embeddings {
+            let model = Some(idx.model_name.clone());
+            let hits = if let Some(scores) = idx.similar(&work_id, 10) {
+                snap.sqlite
+                    .hydrate_similar_works(&scores)?
+                    .into_iter()
+                    .map(similar_hit_to_view)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (hits, model)
+        } else {
+            (Vec::new(), None)
+        };
+
+        Ok::<_, corpus_core::CoreError>((
+            detail,
+            primary_manifestation_id,
+            selected_manifestation,
+            toc,
+            similar_works,
+            embeddings_model,
+        ))
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("work worker failed: {e}")))??;
 
     let author_pills = detail
         .work
@@ -559,6 +826,8 @@ pub async fn work_page(
         lang_pill,
         subject_pills,
         wikidata_statement_pills,
+        similar_works,
+        embeddings_model,
     })
 }
 

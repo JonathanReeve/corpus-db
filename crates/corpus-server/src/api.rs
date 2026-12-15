@@ -6,7 +6,8 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use corpus_core::{
     CorpusCharts, EnrichmentCoverage, FacetBucket, LabeledCount, ManifestationDetail, Page,
-    SearchHit, Segment, SnapshotStats, Work, WorkDetail, WorkMetric, WorksFilter,
+    SearchHit, Segment, SimilarWorkHit, SnapshotStats, SubcorpusDetail, SubcorpusSummary, Work,
+    WorkDetail, WorkMetric, WorksFilter, find_subcorpus,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
@@ -31,6 +32,11 @@ static HDR_RATE_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit")
         health,
         list_works,
         get_work,
+        similar_works,
+        list_subcorpora,
+        get_subcorpus,
+        list_map_subsets,
+        get_map_points,
         get_manifestation,
         search_kwic,
         get_facets,
@@ -53,6 +59,9 @@ static HDR_RATE_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit")
         ErrorBody,
         Work,
         WorkDetail,
+        SimilarWorkHit,
+        SubcorpusSummary,
+        SubcorpusDetail,
         ManifestationDetail,
         SearchHit,
         FacetBucket,
@@ -89,6 +98,23 @@ pub struct SearchQuery {
 #[derive(Debug, Deserialize)]
 pub struct FacetQuery {
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubcorpusQuery {
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SimilarQuery {
+    pub space: Option<String>,
+    pub k: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MapPointsQuery {
+    pub subset: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -324,6 +350,156 @@ pub async fn get_work(
     }
 
     Ok(Json(detail).into_response())
+}
+
+/// Find semantically nearest canonical works using precomputed neural text embeddings.
+#[utoipa::path(
+    get,
+    path = "/api/v1/works/{work_id}/similar",
+    params(("work_id" = String, Path, description = "Canonical work ID")),
+    responses(
+        (status = 200, description = "Top-K nearest canonical works", body = Vec<SimilarWorkHit>),
+        (status = 400, description = "Unsupported similarity space", body = ErrorEnvelope)
+    )
+)]
+pub async fn similar_works(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(work_id): Path<String>,
+    Query(q): Query<SimilarQuery>,
+) -> Result<Json<Vec<SimilarWorkHit>>, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let space = q
+        .space
+        .unwrap_or_else(|| "semantic".to_string())
+        .to_ascii_lowercase();
+    if space != "semantic" {
+        return Err(ApiError::bad_request(format!(
+            "unsupported similarity space `{space}`; currently available: semantic"
+        )));
+    }
+    let k = q.k.unwrap_or(15).clamp(1, 50);
+    let hits = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        let Some(ref idx) = snap.embeddings else {
+            return Ok(Vec::new());
+        };
+        let Some(scores) = idx.similar(&work_id, k) else {
+            return Ok(Vec::new());
+        };
+        snap.sqlite.hydrate_similar_works(&scores)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("similar worker failed: {e}")))??;
+    Ok(Json(hits))
+}
+
+/// List all curated and declarative featured subcorpora with live snapshot counts.
+#[utoipa::path(
+    get,
+    path = "/api/v1/subcorpora",
+    responses((status = 200, description = "Featured subcorpora summaries", body = Vec<SubcorpusSummary>))
+)]
+pub async fn list_subcorpora(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<SubcorpusSummary>>, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let subs = tokio::task::spawn_blocking(move || state.cached_subcorpora())
+        .await
+        .map_err(|e| ApiError::internal(format!("subcorpora worker failed: {e}")))??;
+    Ok(Json(subs))
+}
+
+/// Fetch a featured subcorpus summary and paginated list of included canonical works.
+#[utoipa::path(
+    get,
+    path = "/api/v1/subcorpora/{slug}",
+    params(("slug" = String, Path, description = "Featured subcorpus slug")),
+    responses(
+        (status = 200, description = "Subcorpus detail and works", body = SubcorpusDetail),
+        (status = 404, description = "Subcorpus not found", body = ErrorEnvelope)
+    )
+)]
+pub async fn get_subcorpus(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Query(q): Query<SubcorpusQuery>,
+) -> Result<Json<SubcorpusDetail>, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let spec = find_subcorpus(&slug)
+        .ok_or_else(|| ApiError::not_found(format!("featured subcorpus `{slug}`")))?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let offset = q.offset.unwrap_or(0);
+    let detail = tokio::task::spawn_blocking(move || {
+        let summary = state
+            .cached_subcorpora()?
+            .into_iter()
+            .find(|s| s.slug == spec.slug)
+            .map(Ok)
+            .unwrap_or_else(|| state.current_snapshot().sqlite.subcorpus_summary(spec))?;
+        let works = state
+            .current_snapshot()
+            .sqlite
+            .query_subcorpus(spec, limit, offset)?;
+        Ok::<_, corpus_core::CoreError>(SubcorpusDetail { summary, works })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("subcorpus worker failed: {e}")))??;
+    Ok(Json(detail))
+}
+
+/// List available precomputed interactive 2D literary map subsets for the active snapshot.
+#[utoipa::path(
+    get,
+    path = "/api/v1/map/subsets",
+    responses((status = 200, description = "Available map subset slugs", body = Vec<String>))
+)]
+pub async fn list_map_subsets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<String>>, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let slugs = state.current_snapshot().available_maps();
+    Ok(Json(slugs))
+}
+
+/// Fetch precomputed 2D UMAP + PaCMAP projection points for a literary map subset.
+#[utoipa::path(
+    get,
+    path = "/api/v1/map/points",
+    responses(
+        (status = 200, description = "Precomputed 2D scatter plot payload (JSON)"),
+        (status = 404, description = "Map subset not found", body = ErrorEnvelope)
+    )
+)]
+pub async fn get_map_points(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<MapPointsQuery>,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let subset = q
+        .subset
+        .unwrap_or_else(|| "harvard-classics".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    let json = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.load_map_points(&subset)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("map worker failed: {e}")))??;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        json,
+    )
+        .into_response())
 }
 
 /// Fetch full provenance, license, statistics, and chapter ToC for a Manifestation (no full text).
@@ -702,6 +878,7 @@ pub async fn list_exports(
         ("works.parquet", "application/vnd.apache.parquet"),
         ("manifestations.parquet", "application/vnd.apache.parquet"),
         ("graph.nq.zst", "application/zstd"),
+        ("embeddings_works.parquet", "application/vnd.apache.parquet"),
     ];
     let mut files = Vec::new();
     for (fname, ct) in specs {

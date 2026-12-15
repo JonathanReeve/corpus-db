@@ -1,0 +1,31 @@
+{
+  "slug": "harvard-classics",
+  "title": "The Harvard Classics",
+  "subtitle": "Audited English-language canon derived from Project Gutenberg Bookshelf #40 (Charles W. Eliot's Five-Foot Shelf), deduplicated with verified Wikidata QIDs and original composition/publication dates.",
+  "provenance": "Curated from Project Gutenberg's Harvard Classics bookshelf (#40), reconciled to canonical Works so duplicate translations (e.g., Divine Comedy, Qur'an, Aeneid, Doctor Faustus, Wilhelm Tell, Pliny's Letters) collapse into multi-manifestation Works. Non-Eliot entries mis-tagged in PG (The World's Greatest Books anthology volumes, Nield's Guide to Historical Novels, and isolated single Bible chapters) are excluded. Every included work carries a verified English manifestation and original historical year (from 800 BCE to 1910 CE).",
+  "kind": "curated",
+  "preferred_language": "en",
+  "map_slug": "harvard-classics",
+  "browse_query": "lang=en",
+  "work_ids": [
+    "wd:Q35160", "wd:Q865902", "wd:Q41064", "wd:Q276015", "wd:Q249769", "w:pg:7073",
+    "w:pg:31", "wd:Q934597", "wd:Q815376", "wd:Q267634", "w:pg:13726", "wd:Q273668",
+    "wd:Q244161", "wd:Q131072", "w:pg:21200", "wd:Q428132", "wd:Q675210", "wd:Q60220",
+    "wd:Q128620", "wd:Q80355", "wd:Q40309", "wd:Q2099521", "w:pg:871", "wd:Q842337",
+    "wd:Q1152283", "wd:Q372941", "wd:Q428", "wd:Q40185", "wd:Q670350", "wd:Q404158",
+    "wd:Q157506", "wd:Q131719", "wd:Q195219", "wd:Q3944819", "wd:Q50919", "wd:Q480",
+    "wd:Q647411", "wd:Q7182949", "wd:Q3408612", "wd:Q1233830", "wd:Q138174", "wd:Q731224",
+    "wd:Q546217", "wd:Q1771741", "wd:Q642635", "wd:Q193034", "wd:Q969098", "wd:Q205875",
+    "w:pg:13139", "wd:Q17360856", "wd:Q3535770", "wd:Q268211", "wd:Q8258", "wd:Q3110883",
+    "w:pg:4028", "wd:Q2551373", "wd:Q1306656", "wd:Q248096", "w:pg:15043", "wd:Q1209859",
+    "wd:Q768792", "wd:Q2324782", "wd:Q151883", "wd:Q233562", "wd:Q471118", "w:pg:1279",
+    "wd:Q1298242", "w:pg:15679", "wd:Q1194031", "wd:Q7714957", "w:pg:15701", "wd:Q1035603",
+    "wd:Q937281", "wd:Q29478", "wd:Q163027", "wd:Q170583", "wd:Q2288976", "wd:Q72309",
+    "wd:Q191380", "wd:Q5430998", "wd:Q240617", "w:pg:4797", "wd:Q1768515", "wd:Q238652",
+    "wd:Q3024921", "wd:Q5399394", "wd:Q21127458", "wd:Q3210542", "w:pg:20158", "wd:Q21127208",
+    "wd:Q612836", "wd:Q189811", "wd:Q907568", "wd:Q5399395", "wd:Q2633327", "wd:Q20124",
+    "wd:Q11967394", "wd:Q1215018", "wd:Q7750004", "wd:Q165318", "wd:Q19053628", "wd:Q147787",
+    "wd:Q861017", "wd:Q105042308", "wd:Q1214091", "wd:Q912426", "w:pg:13674", "w:pg:21962",
+    "w:pg:5637", "w:pg:13182", "w:pg:5694"
+  ]
+}

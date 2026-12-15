@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::blobs::{BlobStore, sha256_file};
+use crate::embeddings::EmbeddingIndex;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{Segment, SnapshotManifest};
 use crate::rdf::RdfStore;
@@ -15,6 +16,7 @@ pub struct Snapshot {
     pub sqlite: SqliteIndex,
     pub rdf: RdfStore,
     pub blobs: BlobStore,
+    pub embeddings: Option<EmbeddingIndex>,
 }
 
 impl Snapshot {
@@ -34,6 +36,7 @@ impl Snapshot {
         let sqlite = SqliteIndex::open_read_only(&canonical.join("index.sqlite"))?;
         let rdf = RdfStore::open_read_only(&canonical.join("oxigraph"))?;
         let blobs = BlobStore::new(canonical.join("blobs"));
+        let embeddings = EmbeddingIndex::open_optional(&canonical)?;
 
         Ok(Self {
             root_dir: canonical,
@@ -41,6 +44,7 @@ impl Snapshot {
             sqlite,
             rdf,
             blobs,
+            embeddings,
         })
     }
 
@@ -111,7 +115,10 @@ impl Snapshot {
         // Strict allowlist to prevent path traversal.
         if !matches!(
             filename,
-            "works.parquet" | "manifestations.parquet" | "graph.nq.zst"
+            "works.parquet"
+                | "manifestations.parquet"
+                | "graph.nq.zst"
+                | "embeddings_works.parquet"
         ) {
             return Err(CoreError::NotFound(format!("export `{filename}`")));
         }
@@ -120,6 +127,52 @@ impl Snapshot {
             return Err(CoreError::NotFound(format!("export `{filename}`")));
         }
         Ok(path)
+    }
+
+    /// Return all precomputed interactive map slugs present under `<snapshot>/maps/map_<slug>.json.zst`.
+    pub fn available_maps(&self) -> Vec<String> {
+        let maps_dir = self.root_dir.join("maps");
+        let Ok(entries) = fs::read_dir(maps_dir) else {
+            return Vec::new();
+        };
+        let mut slugs: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.strip_prefix("map_")
+                    .and_then(|rest| rest.strip_suffix(".json.zst"))
+                    .map(ToString::to_string)
+            })
+            .collect();
+        slugs.sort();
+        slugs
+    }
+
+    /// Load a decompressed precomputed map JSON payload from `<snapshot>/maps/map_<slug>.json.zst`.
+    pub fn load_map_points(&self, slug: &str) -> CoreResult<String> {
+        let valid = !slug.is_empty()
+            && slug.len() <= 64
+            && slug
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !valid {
+            return Err(CoreError::InvalidQuery(format!(
+                "invalid map slug `{slug}`"
+            )));
+        }
+        let path = self
+            .root_dir
+            .join("maps")
+            .join(format!("map_{slug}.json.zst"));
+        if !path.exists() {
+            return Err(CoreError::NotFound(format!(
+                "map `{slug}` not computed for this snapshot"
+            )));
+        }
+        let compressed = fs::read(&path)?;
+        let raw = zstd::decode_all(compressed.as_slice())?;
+        String::from_utf8(raw)
+            .map_err(|e| CoreError::Integrity(format!("invalid UTF-8 map payload: {e}")))
     }
 
     /// Verify all checksums listed in `manifest.json` and all zstd blobs on disk.

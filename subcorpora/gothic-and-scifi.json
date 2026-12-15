@@ -1,0 +1,13 @@
+{
+  "slug": "gothic-and-scifi",
+  "title": "Gothic & Early Science Fiction",
+  "subtitle": "Speculative, Gothic, supernatural, vampire, and early science fiction works including Shelley, Stoker, Verne, Wells, Radcliffe, Poe, and Lovecraft.",
+  "provenance": "Dynamically assembled from canonical Works (excluding partial volumes) matching Gothic fiction, science fiction, vampire fiction, horror fiction, or ghost story subjects across LCSH, Wikidata genre, and Project Gutenberg bookshelves.",
+  "kind": "filter",
+  "map_slug": "all-works",
+  "browse_query": "lcsh=Gothic",
+  "filter": {
+    "exclude_partial_volumes": true,
+    "subject_patterns": ["%gothic%", "%science fiction%", "%vampire%", "%horror fiction%", "%ghost stor%"]
+  }
+}

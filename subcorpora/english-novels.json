@@ -1,0 +1,16 @@
+{
+  "slug": "english-novels",
+  "title": "Complete English Novels",
+  "subtitle": "Broad English-language novel corpus spanning British, American, Commonwealth, and English-translated fiction (≥ 40,000 words).",
+  "provenance": "Dynamically assembled from canonical Works with an English manifestation of at least 40,000 words, excluding partial/split volumes, tagged as fiction or novel via LCSH, Wikidata genre, or Project Gutenberg bookshelf metadata.",
+  "kind": "filter",
+  "preferred_language": "en",
+  "map_slug": "english-novels",
+  "browse_query": "lang=en&lcsh=Fiction",
+  "filter": {
+    "lang": "en",
+    "min_words": 40000,
+    "exclude_partial_volumes": true,
+    "require_fiction": true
+  }
+}

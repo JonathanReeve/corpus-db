@@ -109,6 +109,44 @@
   </div>
 </div>
 
+{% if !similar_works.is_empty() %}
+<div class="card mt-2">
+  <h2>Nearest Literary Neighbors
+    <span class="info-tip" tabindex="0" data-tip="Top semantically nearest canonical works computed from whole-book neural text embeddings (bodymatter segments only; cosine similarity).">i</span>
+  </h2>
+  {% match embeddings_model %}
+    {% when Some with (m) %}<p class="muted" style="font-size:0.88rem; margin-top:-0.4rem;">Space: <code>semantic</code> ({{ m }}) &middot; <a href="/api/v1/works/{{ detail.work.work_id }}/similar?space=semantic&amp;k=20">JSON API &rarr;</a></p>{% when None %}
+  {% endmatch %}
+  <table>
+    <thead>
+      <tr>
+        <th>Work</th>
+        <th>Author(s)</th>
+        <th>Year</th>
+        <th>Similarity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sw in similar_works %}
+      <tr>
+        <td><a href="/works/{{ sw.work_id }}"><strong>{{ sw.title }}</strong></a></td>
+        <td>{{ sw.authors }}</td>
+        <td>{% match sw.pub_year_display %}{% when Some with (y) %}{{ y }}{% when None %}—{% endmatch %}</td>
+        <td style="min-width:140px;">
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <div style="flex:1; height:8px; border-radius:4px; background:var(--border); overflow:hidden;">
+              <div style="width:{{ sw.similarity_pct }}%; height:100%; background:var(--accent);"></div>
+            </div>
+            <code style="font-size:0.82rem;">{{ sw.similarity_str }}</code>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
 {% match selected_manifestation %}
   {% when Some with (sm) %}
 <div id="manifestation-detail" class="card mt-2">

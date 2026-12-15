@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Featured Subcorpora — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Featured Subcorpora</h1>
+  <p class="lead">
+    Curated, reproducible, and citable literary subcorpora ready for teaching, cultural analytics,
+    and computational literary analysis. Every collection is backed by a versioned declarative manifest
+    and live canonical metadata from snapshot <code>{{ snapshot_id }}</code>.
+  </p>
+  <p class="muted">
+    API index: <a href="/api/v1/subcorpora"><code>GET /api/v1/subcorpora</code></a> &middot;
+    Need a custom filter? <a href="/browse">Open the Subcorpus Builder &rarr;</a>
+  </p>
+</section>
+
+<div class="grid-2">
+  {% for c in cards %}
+  <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+    <div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:0.5rem; flex-wrap:wrap;">
+        <h2 style="margin:0;"><a href="/subcorpora/{{ c.slug }}">{{ c.title }}</a></h2>
+        <span class="badge {% if c.kind == "curated" %}badge-ok{% endif %}">{{ c.kind }}</span>
+      </div>
+      <p style="margin-top:0.6rem;">{{ c.subtitle }}</p>
+      <div class="mt-1" style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+        <span class="badge"><strong>{{ c.work_count }}</strong> works</span>
+        <span class="badge"><strong>{{ c.total_words_display }}</strong> words</span>
+        <span class="badge">{{ c.year_span_display }}</span>
+        <span class="badge">{{ c.pub_year_pct }}% dated</span>
+        <span class="badge">{{ c.wikidata_pct }}% Wikidata</span>
+      </div>
+    </div>
+    <div class="mt-2" style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;">
+      <a class="btn" href="/subcorpora/{{ c.slug }}">Explore Subcorpus &rarr;</a>
+      {% if c.has_map %}
+      <a class="btn btn-secondary" href="/map?subset={{ c.map_slug }}">Interactive Map</a>
+      {% endif %}
+      <a class="muted" style="font-size:0.85rem;" href="/api/v1/subcorpora/{{ c.slug }}">JSON</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

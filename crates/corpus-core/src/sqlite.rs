@@ -1038,6 +1038,134 @@ impl SqliteIndex {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(out)
     }
+
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn query_subcorpus_agg(
+        &self,
+        sql: &str,
+        values: &[Value],
+    ) -> CoreResult<(i64, i64, i64, i64, Option<i32>, Option<i32>)> {
+        let conn = self.meta_pool.get()?;
+        let row = conn.query_row(sql, rusqlite::params_from_iter(values.iter()), |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })?;
+        Ok(row)
+    }
+
+    pub(crate) fn query_works_by_where(
+        &self,
+        where_sql: &str,
+        order_sql: &str,
+        values: &[Value],
+        limit: usize,
+        offset: usize,
+    ) -> CoreResult<Page<Work>> {
+        let limit = limit.clamp(1, 200);
+        let conn = self.meta_pool.get()?;
+        let count_sql = format!("SELECT COUNT(*) FROM works w {where_sql}");
+        let total_estimate: i64 =
+            conn.query_row(&count_sql, rusqlite::params_from_iter(values.iter()), |r| {
+                r.get(0)
+            })?;
+
+        let mut page_values = values.to_vec();
+        page_values.push(Value::Integer(limit as i64));
+        page_values.push(Value::Integer(offset as i64));
+
+        let sql = format!(
+            "SELECT w.work_id, w.title, w.sort_title, w.original_pub_year, w.wikidata_qid,
+                    w.openlibrary_key, w.viaf_id, w.primary_language, w.description,
+                    w.best_manifestation_id, w.best_quality_rank, w.total_downloads
+             FROM works w
+             {where_sql}
+             {order_sql}
+             LIMIT ? OFFSET ?"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(page_values.iter()), row_to_work)?;
+        let mut works = Vec::new();
+        for r in rows {
+            let mut w = r?;
+            w.agents = load_work_agents(&conn, &w.work_id)?;
+            w.subjects = load_work_subjects(&conn, &w.work_id)?;
+            works.push(w);
+        }
+
+        let next_cursor = if (offset + works.len()) < (total_estimate.max(0) as usize) {
+            Some((offset + works.len()).to_string())
+        } else {
+            None
+        };
+
+        Ok(Page {
+            items: works,
+            next_cursor,
+            total_estimate,
+        })
+    }
+
+    pub(crate) fn query_work_ids_by_where(
+        &self,
+        where_sql: &str,
+        values: &[Value],
+    ) -> CoreResult<Vec<String>> {
+        let conn = self.meta_pool.get()?;
+        let sql = format!("SELECT w.work_id FROM works w {where_sql} ORDER BY w.work_id ASC");
+        let mut stmt = conn.prepare(&sql)?;
+        let ids = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    /// Hydrate raw embedding nearest-neighbor scores with titles, authors, years, and QIDs.
+    pub fn hydrate_similar_works(
+        &self,
+        scores: &[crate::embeddings::SimilarWorkScore],
+    ) -> CoreResult<Vec<crate::embeddings::SimilarWorkHit>> {
+        let conn = self.meta_pool.get()?;
+        let mut stmt = conn.prepare(
+            "SELECT w.title, w.original_pub_year, w.primary_language, w.wikidata_qid,
+                    COALESCE((SELECT GROUP_CONCAT(a.name, '; ')
+                              FROM work_agents wa JOIN agents a ON a.agent_id = wa.agent_id
+                              WHERE wa.work_id = w.work_id AND wa.role = 'creator'), '')
+             FROM works w WHERE w.work_id = ?1",
+        )?;
+        let mut out = Vec::with_capacity(scores.len());
+        for s in scores {
+            if let Some((title, year, lang, qid, authors)) = stmt
+                .query_row(params![s.work_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<i32>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                })
+                .optional()?
+            {
+                out.push(crate::embeddings::SimilarWorkHit {
+                    work_id: s.work_id.clone(),
+                    title,
+                    authors,
+                    original_pub_year: year,
+                    primary_language: lang,
+                    wikidata_qid: qid,
+                    cosine_similarity: s.cosine_similarity,
+                    dispersion: s.dispersion,
+                });
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Sanitize a user search string into a safe FTS5 MATCH expression.

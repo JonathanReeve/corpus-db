@@ -2,7 +2,10 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::Result;
 use arc_swap::ArcSwap;
-use corpus_core::{CoreResult, CorpusCharts, FacetBucket, Snapshot, SnapshotStats};
+use corpus_core::{
+    CoreResult, CorpusCharts, FacetBucket, Snapshot, SnapshotStats, SubcorpusSummary,
+    featured_subcorpora,
+};
 use tokio::sync::Semaphore;
 use tracing::{info, warn};
 
@@ -26,6 +29,7 @@ pub struct AppState {
     stats_cache: SnapshotCache<SnapshotStats>,
     languages_cache: SnapshotCache<Vec<FacetBucket>>,
     charts_cache: SnapshotCache<CorpusCharts>,
+    subcorpora_cache: SnapshotCache<Vec<SubcorpusSummary>>,
 }
 
 impl AppState {
@@ -50,6 +54,7 @@ impl AppState {
             stats_cache: Arc::new(RwLock::new(None)),
             languages_cache: Arc::new(RwLock::new(None)),
             charts_cache: Arc::new(RwLock::new(None)),
+            subcorpora_cache: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -108,6 +113,26 @@ impl AppState {
         Ok(charts)
     }
 
+    /// Return cached summaries for all featured subcorpora, computing once per snapshot ID.
+    pub fn cached_subcorpora(&self) -> CoreResult<Vec<SubcorpusSummary>> {
+        let snap = self.current_snapshot();
+        let snap_id = snap.manifest.snapshot_id.clone();
+        if let Ok(guard) = self.subcorpora_cache.read()
+            && let Some((ref cached_id, ref subs)) = *guard
+            && cached_id == &snap_id
+        {
+            return Ok(subs.clone());
+        }
+        let mut out = Vec::new();
+        for spec in featured_subcorpora() {
+            out.push(snap.sqlite.subcorpus_summary(spec)?);
+        }
+        if let Ok(mut guard) = self.subcorpora_cache.write() {
+            *guard = Some((snap_id, out.clone()));
+        }
+        Ok(out)
+    }
+
     /// Pre-warm immutable snapshot caches in a background thread so cold requests stay fast.
     pub fn spawn_cache_warmup(&self) {
         let state = self.clone();
@@ -120,6 +145,9 @@ impl AppState {
             }
             if let Err(e) = state.cached_charts() {
                 warn!(error = %e, "background charts warmup failed");
+            }
+            if let Err(e) = state.cached_subcorpora() {
+                warn!(error = %e, "background subcorpora warmup failed");
             }
             info!("background snapshot cache warmup complete");
         });
@@ -138,6 +166,9 @@ impl AppState {
             *guard = None;
         }
         if let Ok(mut guard) = self.charts_cache.write() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.subcorpora_cache.write() {
             *guard = None;
         }
         info!(snapshot_id = %next_id, "atomically reloaded corpus snapshot");

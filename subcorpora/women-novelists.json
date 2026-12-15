@@ -1,0 +1,15 @@
+{
+  "slug": "women-novelists",
+  "title": "Women Novelists (All Eras)",
+  "subtitle": "Cross-period, multilingual corpus of complete novels authored by women, linked via Wikidata author gender statements.",
+  "provenance": "Dynamically assembled from canonical Works of at least 40,000 words (excluding split partial volumes) tagged as fiction/novel whose primary creator has Wikidata gender = female. Spans English, French, German, and other public-domain literary traditions with no century restriction.",
+  "kind": "filter",
+  "map_slug": "english-novels",
+  "browse_query": "lcsh=Fiction",
+  "filter": {
+    "min_words": 40000,
+    "exclude_partial_volumes": true,
+    "author_gender": "female",
+    "require_fiction": true
+  }
+}

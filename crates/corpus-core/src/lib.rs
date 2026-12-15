@@ -1,22 +1,29 @@
 //! Core domain types, WEMI RDF/Oxigraph store, SQLite FTS5 index, zstd blobs, and snapshot exports.
 
 pub mod blobs;
+pub mod embeddings;
 pub mod error;
 pub mod export;
 pub mod model;
 pub mod rdf;
 pub mod snapshot;
 pub mod sqlite;
+pub mod subcorpora;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
 pub use blobs::{BlobRef, BlobStore, sha256_file};
+pub use embeddings::{EmbeddingIndex, SimilarWorkHit, SimilarWorkScore};
 pub use error::{CoreError, CoreResult};
 pub use export::{export_manifestations_parquet, export_works_parquet};
 pub use model::*;
 pub use rdf::{RdfStore, work_to_canonical_quads};
 pub use snapshot::Snapshot;
 pub use sqlite::{SqliteIndex, sanitize_fts5_query};
+pub use subcorpora::{
+    SubcorpusDetail, SubcorpusFilter, SubcorpusSpec, SubcorpusSummary, featured_subcorpora,
+    find_subcorpus,
+};
 
 #[cfg(test)]
 mod tests {

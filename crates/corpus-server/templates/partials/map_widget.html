@@ -1,0 +1,415 @@
+<div class="map-toolbar" style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; margin-bottom:0.6rem;">
+  <label style="display:flex; align-items:center; gap:0.3rem; margin:0; font-size:0.88rem;">
+    Layout:
+    <select id="map-layout-select" style="width:auto;">
+      <option value="umap" selected>UMAP (local clusters)</option>
+      <option value="pacmap">PaCMAP (global structure)</option>
+    </select>
+  </label>
+  <label style="display:flex; align-items:center; gap:0.3rem; margin:0; font-size:0.88rem;">
+    Color by:
+    <select id="map-color-select" style="width:auto;">
+      <option value="genre" selected>Genre</option>
+      <option value="lcc">LCC Class</option>
+      <option value="decade">Publication Decade</option>
+      <option value="gender">Author Gender</option>
+      <option value="lang">Language</option>
+      <option value="dispersion">Thematic Dispersion</option>
+    </select>
+  </label>
+  <input id="map-search-input" type="search" placeholder="Highlight title or author…" style="width:210px; margin:0;"/>
+  <input id="map-year-min" type="number" placeholder="Year ≥" style="width:88px; margin:0;"/>
+  <input id="map-year-max" type="number" placeholder="Year ≤" style="width:88px; margin:0;"/>
+  <button id="map-reset-btn" type="button" class="btn btn-secondary" style="padding:0.32rem 0.65rem; font-size:0.84rem;">Reset View</button>
+  <span id="map-status" class="muted" style="font-size:0.84rem; margin-left:auto;">Loading map…</span>
+</div>
+
+<div class="map-canvas-wrap" style="position:relative; width:100%; height:calc(100% - 88px); min-height:360px; border:1px solid var(--border); border-radius:6px; overflow:hidden; background:var(--surface);">
+  <canvas id="corpus-map-canvas" style="width:100%; height:100%; display:block; cursor:grab;"></canvas>
+  <div id="map-tooltip" style="display:none; position:absolute; pointer-events:none; z-index:20; max-width:300px; padding:0.55rem 0.7rem; border-radius:6px; font-size:0.82rem; line-height:1.35; box-shadow:0 4px 16px rgba(0,0,0,0.35); border:1px solid var(--border); background:var(--bg); color:var(--text);"></div>
+</div>
+
+<div id="map-legend" style="display:flex; flex-wrap:wrap; gap:0.45rem 0.9rem; margin-top:0.5rem; font-size:0.8rem;"></div>
+
+<div id="map-selection-box" class="mt-1" style="display:none; padding:0.65rem; border:1px solid var(--border); border-radius:6px; font-size:0.86rem;">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <strong id="map-selection-count">0 works selected</strong>
+    <div style="display:flex; gap:0.5rem;">
+      <button id="map-copy-ids" type="button" class="btn btn-secondary" style="padding:0.2rem 0.55rem; font-size:0.8rem;">Copy Work IDs</button>
+      <button id="map-clear-sel" type="button" class="btn btn-secondary" style="padding:0.2rem 0.55rem; font-size:0.8rem;">Clear</button>
+    </div>
+  </div>
+  <div id="map-selection-list" style="max-height:140px; overflow:auto; margin-top:0.4rem;"></div>
+</div>
+
+<script>
+(function() {
+  const root = document.getElementById('full-map-root') || document.getElementById('embedded-map-root');
+  const canvas = document.getElementById('corpus-map-canvas');
+  if (!root || !canvas) return;
+  const ctx = canvas.getContext('2d');
+  const tooltip = document.getElementById('map-tooltip');
+  const statusEl = document.getElementById('map-status');
+  const legendEl = document.getElementById('map-legend');
+  const subsetSel = document.getElementById('map-subset-select');
+  const layoutSel = document.getElementById('map-layout-select');
+  const colorSel = document.getElementById('map-color-select');
+  const searchIn = document.getElementById('map-search-input');
+  const yMinIn = document.getElementById('map-year-min');
+  const yMaxIn = document.getElementById('map-year-max');
+  const resetBtn = document.getElementById('map-reset-btn');
+  const selBox = document.getElementById('map-selection-box');
+  const selCount = document.getElementById('map-selection-count');
+  const selList = document.getElementById('map-selection-list');
+  const copyIdsBtn = document.getElementById('map-copy-ids');
+  const clearSelBtn = document.getElementById('map-clear-sel');
+
+  const PALETTE = [
+    '#2563eb', '#dc2626', '#16a34a', '#d97706', '#9333ea', '#0891b2',
+    '#e11d48', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#c026d3'
+  ];
+
+  let points = [];
+  let meta = {};
+  let layout = 'umap';
+  let animT = 1.0;
+  let animFrom = [];
+  let animTo = [];
+  let colorMap = new Map();
+  let hoveredIdx = -1;
+  let selectedSet = new Set();
+
+  let zoom = 1.0, panX = 0, panY = 0;
+  let dragging = false, boxSelecting = false;
+  let dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+  let boxCurX = 0, boxCurY = 0;
+
+  function isDark() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function formatYear(y) {
+    if (y === null || y === undefined) return '—';
+    return y < 0 ? `${-y} BCE` : `${y}`;
+  }
+
+  function categoryKey(p, mode) {
+    if (mode === 'genre') return p.primary_genre || 'Other / Unclassified';
+    if (mode === 'lcc') return p.lcc || 'Other';
+    if (mode === 'gender') return p.author_gender || 'unknown';
+    if (mode === 'lang') return p.lang || 'unknown';
+    if (mode === 'decade') {
+      if (p.year === null || p.year === undefined) return 'Undated';
+      if (p.year < 1600) return 'Pre-1600';
+      if (p.year < 1700) return '1600s';
+      if (p.year < 1800) return '1700s';
+      const d = Math.floor(p.year / 25) * 25;
+      return `${d}–${d + 24}`;
+    }
+    return 'dispersion';
+  }
+
+  function buildColors() {
+    const mode = colorSel.value;
+    colorMap.clear();
+    legendEl.innerHTML = '';
+    if (mode === 'dispersion') {
+      legendEl.innerHTML = '<span class="muted">Thematic Dispersion: blue (tightly focused) &rarr; amber/red (wide-ranging / encyclopedic)</span>';
+      return;
+    }
+    const counts = new Map();
+    for (const p of points) {
+      const k = categoryKey(p, mode);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, PALETTE.length);
+    top.forEach(([k, c], i) => {
+      colorMap.set(k, PALETTE[i % PALETTE.length]);
+      const item = document.createElement('span');
+      item.style.cssText = 'display:inline-flex;align-items:center;gap:0.3rem;';
+      item.innerHTML = `<span style="width:10px;height:10px;border-radius:50%;background:${PALETTE[i % PALETTE.length]};display:inline-block;"></span>${k} <span class="muted">(${c})</span>`;
+      legendEl.appendChild(item);
+    });
+  }
+
+  function pointColor(p) {
+    const mode = colorSel.value;
+    if (mode === 'dispersion') {
+      const v = Math.max(0, Math.min(1, ((p.dispersion || 0.25) - 0.1) / 0.4));
+      const r = Math.round(37 + v * 200);
+      const g = Math.round(130 - v * 60);
+      const b = Math.round(235 - v * 190);
+      return `rgb(${r},${g},${b})`;
+    }
+    const k = categoryKey(p, mode);
+    return colorMap.get(k) || (isDark() ? '#64748b' : '#94a3b8');
+  }
+
+  function getCoords(i) {
+    if (animT >= 1.0) {
+      const p = points[i];
+      return layout === 'pacmap' ? [p.pacmap_x, p.pacmap_y] : [p.umap_x, p.umap_y];
+    }
+    const e = animT < 0.5 ? 4 * animT * animT * animT : 1 - Math.pow(-2 * animT + 2, 3) / 2;
+    const a = animFrom[i], b = animTo[i];
+    return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+  }
+
+  function toScreen(nx, ny, w, h) {
+    const pad = 34;
+    const cx = w / 2 + panX;
+    const cy = h / 2 + panY;
+    const scale = Math.min(w - pad * 2, h - pad * 2) * 0.46 * zoom;
+    return [cx + nx * scale, cy - ny * scale];
+  }
+
+  function matchesFilter(p) {
+    const ymin = yMinIn.value !== '' ? parseInt(yMinIn.value, 10) : null;
+    const ymax = yMaxIn.value !== '' ? parseInt(yMaxIn.value, 10) : null;
+    if (ymin !== null && (p.year === null || p.year === undefined || p.year < ymin)) return false;
+    if (ymax !== null && (p.year === null || p.year === undefined || p.year > ymax)) return false;
+    return true;
+  }
+
+  function draw() {
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    ctx.fillStyle = isDark() ? '#0f172a' : '#f8fafc';
+    ctx.fillRect(0, 0, w, h);
+
+    const q = (searchIn.value || '').trim().toLowerCase();
+    const radius = points.length > 10000 ? 2.2 : points.length > 1000 ? 3.2 : 5.2;
+    const highlighted = [];
+
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (!matchesFilter(p)) continue;
+      const [nx, ny] = getCoords(i);
+      const [sx, sy] = toScreen(nx, ny, w, h);
+      if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) continue;
+
+      const isHit = q && (p.title.toLowerCase().includes(q) || (p.author || '').toLowerCase().includes(q));
+      const isSel = selectedSet.has(i);
+      if (isHit || isSel || i === hoveredIdx) {
+        highlighted.push([i, sx, sy, isHit, isSel]);
+        continue;
+      }
+      ctx.globalAlpha = q ? 0.14 : (points.length > 10000 ? 0.62 : 0.85);
+      ctx.fillStyle = pointColor(p);
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1.0;
+    for (const [i, sx, sy, isHit, isSel] of highlighted) {
+      const p = points[i];
+      ctx.fillStyle = isSel ? '#facc15' : pointColor(p);
+      ctx.strokeStyle = isDark() ? '#ffffff' : '#0f172a';
+      ctx.lineWidth = i === hoveredIdx ? 2.2 : 1.4;
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius + (i === hoveredIdx ? 3.5 : 2.2), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (isHit && highlighted.length <= 25) {
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillStyle = isDark() ? '#f1f5f9' : '#0f172a';
+        ctx.fillText(p.title.slice(0, 36), sx + radius + 5, sy + 4);
+      }
+    }
+
+    if (boxSelecting) {
+      ctx.strokeStyle = '#3b82f6';
+      ctx.fillStyle = 'rgba(59,130,246,0.15)';
+      ctx.lineWidth = 1.5;
+      const bx = Math.min(dragStartX, boxCurX), by = Math.min(dragStartY, boxCurY);
+      const bw = Math.abs(boxCurX - dragStartX), bh = Math.abs(boxCurY - dragStartY);
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+    }
+  }
+
+  function hitTest(mx, my) {
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    let best = -1, bestD2 = 144;
+    for (let i = 0; i < points.length; i++) {
+      if (!matchesFilter(points[i])) continue;
+      const [nx, ny] = getCoords(i);
+      const [sx, sy] = toScreen(nx, ny, w, h);
+      const dx = sx - mx, dy = sy - my;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; best = i; }
+    }
+    return best;
+  }
+
+  function updateSelectionPanel() {
+    if (selectedSet.size === 0) {
+      selBox.style.display = 'none';
+      return;
+    }
+    selBox.style.display = 'block';
+    selCount.textContent = `${selectedSet.size} works selected (Shift+Drag to select region)`;
+    const items = [...selectedSet].slice(0, 80).map((i) => {
+      const p = points[i];
+      return `<a href="/works/${encodeURIComponent(p.work_id)}" style="margin-right:0.8rem;display:inline-block;">${p.title} (${formatYear(p.year)})</a>`;
+    });
+    selList.innerHTML = items.join(' ') + (selectedSet.size > 80 ? ` <span class="muted">…and ${selectedSet.size - 80} more</span>` : '');
+  }
+
+  function startTransition(nextLayout) {
+    if (nextLayout === layout) return;
+    animFrom = points.map((_, i) => getCoords(i));
+    layout = nextLayout;
+    animTo = points.map((p) => layout === 'pacmap' ? [p.pacmap_x, p.pacmap_y] : [p.umap_x, p.umap_y]);
+    animT = 0.0;
+    const t0 = performance.now();
+    function step(now) {
+      animT = Math.min(1.0, (now - t0) / 550);
+      draw();
+      if (animT < 1.0) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  async function loadSubset(slug) {
+    statusEl.textContent = `Loading ${slug}…`;
+    selectedSet.clear();
+    updateSelectionPanel();
+    try {
+      const resp = await fetch(`/api/v1/map/points?subset=${encodeURIComponent(slug)}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      points = data.points || [];
+      meta = data.meta || {};
+      zoom = 1.0; panX = 0; panY = 0;
+      buildColors();
+      statusEl.textContent = `${points.length.toLocaleString()} works · ${meta.model || 'Qwen3-Embedding'} (Shift+Drag to box-select)`;
+      draw();
+    } catch (e) {
+      statusEl.textContent = `Could not load map: ${e.message}`;
+    }
+  }
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+    zoom = Math.max(0.4, Math.min(40, zoom * factor));
+    draw();
+  }, { passive: false });
+
+  canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    dragStartX = e.clientX - rect.left;
+    dragStartY = e.clientY - rect.top;
+    if (e.shiftKey) {
+      boxSelecting = true;
+      boxCurX = dragStartX; boxCurY = dragStartY;
+    } else {
+      dragging = true;
+      panStartX = panX; panStartY = panY;
+      canvas.style.cursor = 'grabbing';
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (boxSelecting) {
+      boxCurX = mx; boxCurY = my;
+      draw();
+      return;
+    }
+    if (dragging) {
+      panX = panStartX + (mx - dragStartX);
+      panY = panStartY + (my - dragStartY);
+      draw();
+      return;
+    }
+    if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
+      const hit = hitTest(mx, my);
+      if (hit !== hoveredIdx) {
+        hoveredIdx = hit;
+        draw();
+      }
+      if (hit >= 0) {
+        const p = points[hit];
+        canvas.style.cursor = 'pointer';
+        tooltip.style.display = 'block';
+        tooltip.style.left = `${Math.min(rect.width - 310, mx + 14)}px`;
+        tooltip.style.top = `${Math.max(8, my - 10)}px`;
+        tooltip.innerHTML = `<strong>${p.title}</strong><br/>` +
+          `<span class="muted">${p.author || 'Unknown'} &middot; ${formatYear(p.year)} &middot; ${p.lang || ''}</span><br/>` +
+          `Genre: ${p.primary_genre || '—'} &middot; LCC: ${p.lcc || '—'}<br/>` +
+          `${(p.word_count || 0).toLocaleString()} words &middot; dispersion ${(p.dispersion || 0).toFixed(3)}`;
+      } else {
+        canvas.style.cursor = 'grab';
+        tooltip.style.display = 'none';
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (boxSelecting) {
+      boxSelecting = false;
+      const x1 = Math.min(dragStartX, boxCurX), x2 = Math.max(dragStartX, boxCurX);
+      const y1 = Math.min(dragStartY, boxCurY), y2 = Math.max(dragStartY, boxCurY);
+      selectedSet.clear();
+      for (let i = 0; i < points.length; i++) {
+        if (!matchesFilter(points[i])) continue;
+        const [nx, ny] = getCoords(i);
+        const [sx, sy] = toScreen(nx, ny, rect.width, rect.height);
+        if (sx >= x1 && sx <= x2 && sy >= y1 && sy <= y2) selectedSet.add(i);
+      }
+      updateSelectionPanel();
+      draw();
+      return;
+    }
+    if (dragging) {
+      dragging = false;
+      canvas.style.cursor = 'grab';
+      if (Math.hypot(mx - dragStartX, my - dragStartY) < 4) {
+        const hit = hitTest(mx, my);
+        if (hit >= 0) {
+          window.location.href = `/works/${encodeURIComponent(points[hit].work_id)}`;
+        }
+      }
+    }
+  });
+
+  layoutSel.addEventListener('change', () => startTransition(layoutSel.value));
+  colorSel.addEventListener('change', () => { buildColors(); draw(); });
+  searchIn.addEventListener('input', draw);
+  yMinIn.addEventListener('input', draw);
+  yMaxIn.addEventListener('input', draw);
+  resetBtn.addEventListener('click', () => { zoom = 1.0; panX = 0; panY = 0; draw(); });
+  clearSelBtn.addEventListener('click', () => { selectedSet.clear(); updateSelectionPanel(); draw(); });
+  copyIdsBtn.addEventListener('click', () => {
+    const ids = [...selectedSet].map((i) => points[i].work_id).join('\n');
+    navigator.clipboard.writeText(ids).then(() => {
+      copyIdsBtn.textContent = 'Copied ✓';
+      setTimeout(() => copyIdsBtn.textContent = 'Copy Work IDs', 1500);
+    });
+  });
+  if (subsetSel) {
+    subsetSel.addEventListener('change', () => loadSubset(subsetSel.value));
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  loadSubset(root.dataset.subset || 'harvard-classics');
+})();
+</script>

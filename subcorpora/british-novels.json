@@ -1,0 +1,18 @@
+{
+  "slug": "british-novels",
+  "title": "British Novels (All Eras)",
+  "subtitle": "Largest deduplicated open collection of complete English-language British & Irish novels across all eras.",
+  "provenance": "Dynamically assembled from canonical Works with an English manifestation of at least 40,000 words, excluding split partial volumes, classified under Library of Congress Class PR (English literature) or authored by a creator with British/Irish nationality on Wikidata, and tagged as fiction or novel via LCSH, Wikidata genre, or PG bookshelf metadata.",
+  "kind": "filter",
+  "preferred_language": "en",
+  "map_slug": "british-novels",
+  "browse_query": "lang=en&lcc=PR&lcsh=Fiction",
+  "filter": {
+    "lang": "en",
+    "min_words": 40000,
+    "exclude_partial_volumes": true,
+    "lcc_prefixes": ["PR"],
+    "author_nationalities": ["United Kingdom", "England", "Scotland", "Ireland", "Great Britain", "Wales"],
+    "require_fiction": true
+  }
+}
