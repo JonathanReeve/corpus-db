@@ -75,20 +75,27 @@ def load_bodymatter_text(
     if seg_sha:
         p = blob_root / seg_sha[:2] / f"{seg_sha}.zst"
         if p.exists():
-            raw = zstd_read_bytes(p, dctx)
-            segs = json.loads(raw)
-            body = [
-                s.get("text", "")
-                for s in segs
-                if s.get("division") == "bodymatter" and s.get("text")
-            ]
-            joined = "\n\n".join(body).strip()
-            if len(joined) >= 200:
-                return joined
+            try:
+                raw = zstd_read_bytes(p, dctx)
+                if raw:
+                    segs = json.loads(raw)
+                    body = [
+                        s.get("text", "")
+                        for s in segs
+                        if s.get("division") == "bodymatter" and s.get("text")
+                    ]
+                    joined = "\n\n".join(body).strip()
+                    if len(joined) >= 200:
+                        return joined
+            except Exception:
+                pass
     if txt_sha:
         p = blob_root / txt_sha[:2] / f"{txt_sha}.zst"
         if p.exists():
-            return zstd_read_bytes(p, dctx).decode("utf-8", errors="replace").strip()
+            try:
+                return zstd_read_bytes(p, dctx).decode("utf-8", errors="replace").strip()
+            except Exception:
+                pass
     return ""
 
 
