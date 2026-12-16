@@ -13,6 +13,9 @@
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Local git flake input for now; switch to "github:JonathanReeve/macro-etym/next"
+    # once pushed to GitHub (required for GitHub Actions CI).
+    macro-etym.url = "git+file:///home/jon/Programaroj/macro-etym";
   };
 
   outputs =
@@ -23,6 +26,7 @@
       flake-utils,
       disko,
       deploy-rs,
+      macro-etym,
     }:
     let
       supportedSystems = [
@@ -137,30 +141,49 @@
             default = corpus-server;
           };
 
-          devShells.default = craneLib.devShell {
-            checks = { };
-            packages =
-              with pkgs;
-              [
-                rust-analyzer
-                cargo-nextest
-                pkg-config
-                clang
-                cmake
-                perl
-                sqlite
-                zstd
-                duckdb
-                nushell
-                rsync
-                caddy
-              ]
-              ++ lib.optionals stdenv.hostPlatform.isLinux [
-                anubis
-                crowdsec
+          devShells = {
+            default = craneLib.devShell {
+              checks = { };
+              packages =
+                with pkgs;
+                [
+                  rust-analyzer
+                  cargo-nextest
+                  pkg-config
+                  clang
+                  cmake
+                  perl
+                  sqlite
+                  zstd
+                  duckdb
+                  nushell
+                  rsync
+                  caddy
+                ]
+                ++ lib.optionals stdenv.hostPlatform.isLinux [
+                  anubis
+                  crowdsec
+                ];
+              LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+              ZSTD_SYS_USE_PKG_CONFIG = "1";
+            };
+
+            # Reproducible Python environment for full-pipeline SpaCy Parquet annotation
+            nlp = pkgs.mkShell {
+              packages = [
+                (pkgs.python3.withPackages (
+                  ps: with ps; [
+                    spacy
+                    spacy-models.en_core_web_lg
+                    pyarrow
+                    zstandard
+                  ]
+                ))
+                pkgs.sqlite
+                pkgs.zstd
+                pkgs.duckdb
               ];
-            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-            ZSTD_SYS_USE_PKG_CONFIG = "1";
+            };
           };
         }
       );
@@ -169,9 +192,11 @@
         specialArgs = {
           corpusServerPkg = perSystem.packages.x86_64-linux.corpus-server;
           corpusCliPkg = perSystem.packages.x86_64-linux.corpus-cli;
+          macroetymPkg = macro-etym.packages.x86_64-linux.macroetym;
         };
         modules = [
           disko.nixosModules.disko
+          macro-etym.nixosModules.default
           ./nix/host.nix
         ];
       };
