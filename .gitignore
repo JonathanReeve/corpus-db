@@ -7,3 +7,5 @@ corpora/
 *.db-wal
 *.sqlite-shm
 *.sqlite-wal
+__pycache__/
+*.pyc

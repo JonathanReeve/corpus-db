@@ -158,3 +158,13 @@ Whenever you push updates to `corpus-server` or `nix/host.nix`, deploy safely wi
 ```bash
 nix run github:serokell/deploy-rs -- .#corpus-db
 ```
+
+---
+
+## 8. Co-Hosted Service: Macro-Etymological Analyzer (`macro-etym.org`)
+
+This VPS also co-hosts **`https://macro-etym.org`** (`services.macroetym` on `127.0.0.1:8501`, behind the same Caddy auto-TLS + CrowdSec stack):
+
+- Configured in [`flake.nix`](flake.nix) (`macro-etym` input + `macro-etym.nixosModules.default`) and [`nix/host.nix`](nix/host.nix) (`macroetymDomain = "macro-etym.org"`, `enableMacroetymPublicDomain = true`, `memoryMax = "1536M"` — raise to `"2500M"` after upgrading to 4 GB RAM).
+- Data lives on the root SSD at `/var/lib/macroetym/` (`etymology.sqlite`, `texts/`, and `cache/`), writable by `jon:users` for `rsync` updates.
+- See `~/Programaroj/macro-etym/DEPLOY.md` for precomputing and syncing `macro-etym` web caches, and `plans/spacy-linguistic-annotations.md` for the versioned SpaCy Parquet annotation pipeline (`tools/annotate_spacy.py`).
