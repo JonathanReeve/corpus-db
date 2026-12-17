@@ -1024,20 +1024,14 @@ fn decode_minhash_hex(hex_str: &str) -> Option<[u32; 64]> {
         return None;
     }
     let mut sig = [0u32; 64];
-    for i in 0..64 {
-        let off = i * 4;
-        sig[i] = u32::from_be_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
+    for (slot, chunk) in sig.iter_mut().zip(bytes.chunks_exact(4)) {
+        *slot = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
     Some(sig)
 }
 
 fn jaccard_u32(a: &[u32; 64], b: &[u32; 64]) -> f64 {
-    let mut matches = 0usize;
-    for i in 0..64 {
-        if a[i] == b[i] {
-            matches += 1;
-        }
-    }
+    let matches = a.iter().zip(b.iter()).filter(|(x, y)| x == y).count();
     matches as f64 / 64.0
 }
 
