@@ -4,15 +4,14 @@
 
 {% block content %}
 <section class="hero">
-  <h1>Scriptable Literary Corpora, Without Half a Semester of Text Cleaning</h1>
+  <h1>Scriptable Literary Corpora, Cleaned, Deduplicated, and Enhanced</h1>
   <p class="lead">
     Computational literary analysis shouldn't begin with weeks of scraping fragile archives, stripping legal
     boilerplate, or hand-reconciling missing publication dates. <strong>Corpus-DB</strong> brings together tens
     of thousands of literary texts from <strong>Project Gutenberg</strong> alongside scholarly
-    <strong>TEI P5 XML editions</strong>—including <strong>Open Editions</strong>, CDRH's <strong>Austen Said</strong>,
-    <strong>DraCor</strong> (18 European and classical drama corpora), the <strong>Walt Whitman Archive</strong>, and
-    <strong>COST ELTeC</strong> (7 European novel corpora)—cleaned, structurally segmented into chapters, acts,
-    scenes, and paratext, and enriched with linked metadata from Wikidata and Open Library.
+    <strong>TEI P5 XML</strong> archives—including <strong>DraCor</strong> and <strong>ELTeC</strong>, among
+    others—cleaned, structurally segmented into chapters, acts, scenes, and paratext, and enriched with linked
+    metadata from Wikidata and Open Library.
   </p>
   <div class="flex-row mt-1">
     <a class="btn" href="/browse">Build a Subcorpus</a>
@@ -24,27 +23,27 @@
 
 <section class="stats-grid">
   <div class="stat-card">
-    <div class="stat-value">{{ stats.work_count }}</div>
+    <div class="stat-value" title="{{ self.commas(stats.work_count) }}">{{ self.compact(stats.work_count) }}</div>
     <div class="stat-label">Canonical Works <span class="info-tip" tabindex="0" data-tip="Distinct literary works (grouping alternate editions and translations under one canonical entry).">i</span></div>
   </div>
   <div class="stat-card">
-    <div class="stat-value">{{ stats.manifestation_count }}</div>
-    <div class="stat-label">Manifestations <span class="info-tip" tabindex="0" data-tip="Individual editions or digital text files (e.g. Project Gutenberg eBooks) belonging to a Work.">i</span></div>
+    <div class="stat-value" title="{{ self.commas(stats.manifestation_count) }}">{{ self.compact(stats.manifestation_count) }}</div>
+    <div class="stat-label">Manifestations <span class="info-tip" tabindex="0" data-tip="Individual editions or digital text files (e.g. Project Gutenberg eBooks or TEI P5 XML editions) belonging to a Work.">i</span></div>
   </div>
   <div class="stat-card">
-    <div class="stat-value"><a href="/browse?quality=gold_tei" style="color:inherit;text-decoration:none;">{{ stats.tei_count }}</a></div>
-    <div class="stat-label">Gold TEI P5 Editions <span class="info-tip" tabindex="0" data-tip="Scholarly TEI P5 XML editions from Open Editions, CDRH Austen Said, DraCor, the Walt Whitman Archive, and COST ELTeC—commit-pinned and WEMI-aligned with canonical Works.">i</span></div>
+    <div class="stat-value" title="{{ self.commas(stats.tei_count) }}"><a href="/browse?quality=gold_tei" style="color:inherit;text-decoration:none;">{{ self.compact(stats.tei_count) }}</a></div>
+    <div class="stat-label">Gold TEI P5 Editions <span class="info-tip" tabindex="0" data-tip="Scholarly TEI P5 XML editions from DraCor, ELTeC, and other open TEI archives—commit-pinned and WEMI-aligned with canonical Works.">i</span></div>
   </div>
   <div class="stat-card">
-    <div class="stat-value">{{ stats.agent_count }}</div>
+    <div class="stat-value" title="{{ self.commas(stats.agent_count) }}">{{ self.compact(stats.agent_count) }}</div>
     <div class="stat-label">Authors &amp; Agents</div>
   </div>
   <div class="stat-card">
-    <div class="stat-value">{{ stats.total_words }}</div>
+    <div class="stat-value" title="{{ self.commas(stats.total_words) }}">{{ self.compact(stats.total_words) }}</div>
     <div class="stat-label">Indexed Words</div>
   </div>
   <div class="stat-card">
-    <div class="stat-value">{{ triple_count }}</div>
+    <div class="stat-value" title="{{ self.commas_u64(triple_count) }}">{{ self.compact_u64(triple_count) }}</div>
     <div class="stat-label">WEMI RDF Quads <span class="info-tip" tabindex="0" data-tip="Linked-data RDF statements across canonical and source provenance named graphs, queryable via SPARQL.">i</span></div>
   </div>
 </section>

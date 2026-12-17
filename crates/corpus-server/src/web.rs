@@ -119,11 +119,55 @@ pub struct SearchPageQuery {
     pub lang: Option<String>,
 }
 
+fn format_compact(n: i64) -> String {
+    let abs = n.unsigned_abs();
+    if abs >= 1_000_000_000 {
+        format!("{:.1}B", (n as f64) / 1_000_000_000.0)
+    } else if abs >= 1_000_000 {
+        format!("{:.1}M", (n as f64) / 1_000_000.0)
+    } else if abs >= 1_000 {
+        format!("{:.1}k", (n as f64) / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+fn format_commas(n: i64) -> String {
+    let neg = n < 0;
+    let s = n.unsigned_abs().to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3 + 1);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if neg {
+        out.push('-');
+    }
+    out.chars().rev().collect()
+}
+
 #[derive(Template)]
 #[template(path = "home.html")]
 struct HomeTemplate {
     stats: SnapshotStats,
     triple_count: u64,
+}
+
+impl HomeTemplate {
+    fn compact(&self, n: &i64) -> String {
+        format_compact(*n)
+    }
+    fn compact_u64(&self, n: &u64) -> String {
+        format_compact(*n as i64)
+    }
+    fn commas(&self, n: &i64) -> String {
+        format_commas(*n)
+    }
+    fn commas_u64(&self, n: &u64) -> String {
+        format_commas(*n as i64)
+    }
 }
 
 #[derive(Template)]
@@ -135,6 +179,21 @@ struct AboutTemplate;
 struct StatsTemplate {
     stats: SnapshotStats,
     triple_count: u64,
+}
+
+impl StatsTemplate {
+    fn compact(&self, n: &i64) -> String {
+        format_compact(*n)
+    }
+    fn compact_u64(&self, n: &u64) -> String {
+        format_compact(*n as i64)
+    }
+    fn commas(&self, n: &i64) -> String {
+        format_commas(*n)
+    }
+    fn commas_u64(&self, n: &u64) -> String {
+        format_commas(*n as i64)
+    }
 }
 
 #[derive(Template)]
