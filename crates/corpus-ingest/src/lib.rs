@@ -379,6 +379,20 @@ mod tests {
         )
         .expect("parse restricted");
         assert!(p_res.metadata.license.is_none());
+
+        // 3. Unspecified license (no prohibiting clause) is KEPT as LicenseRef-Unspecified
+        let unspecified_xml = r#"<TEI xmlns="http://www.tei-c.org/ns/1.0">
+          <teiHeader><fileDesc>
+            <titleStmt><title>Historical Edition</title></titleStmt>
+            <publicationStmt><p>Digitized 1998</p></publicationStmt>
+          </fileDesc></teiHeader>
+          <text><body><p>Public historical text without a formal SPDX tag.</p></body></text>
+        </TEI>"#;
+        let p_unspec = parse_tei_p5(unspecified_xml, &prov).expect("parse unspecified");
+        assert_eq!(
+            p_unspec.metadata.license.as_ref().unwrap().spdx_id,
+            "LicenseRef-Unspecified"
+        );
     }
 
     #[test]

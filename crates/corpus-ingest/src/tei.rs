@@ -612,12 +612,19 @@ pub fn resolve_tei_license(
         });
     }
 
-    // Fallback to audited repository-level license if provided (e.g. Open Editions GPL-3.0-or-later)
+    // Fallback to repository-level license if provided (e.g. Open Editions GPL-3.0-or-later)
     if let Some(spdx) = default_spdx {
         return Some(license_from_spdx(spdx, rights));
     }
 
-    None
+    // Keep texts that do NOT carry an explicit prohibiting license statement, tagged cleanly as unspecified
+    Some(LicenseInfo {
+        spdx_id: "LicenseRef-Unspecified".to_string(),
+        category: LicenseCategory::NonCommercial,
+        us_public_domain: false,
+        rights_statement: rights
+            .or_else(|| Some("No explicit license statement in TEI header".to_string())),
+    })
 }
 
 pub fn license_from_spdx(spdx: &str, rights: Option<String>) -> LicenseInfo {
