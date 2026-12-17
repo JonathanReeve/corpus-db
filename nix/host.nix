@@ -10,8 +10,8 @@
 }:
 let
   domain = "corpus-db.org";
-  macroetymDomain = "macro-etym.org"; # Set to your registered domain tonight
-  enableMacroetymPublicDomain = false; # Flip to true once DNS points to this VPS so Caddy issues TLS cleanly
+  macroetymDomain = "macro-etym.org";
+  enableMacroetymPublicDomain = true;
   anubisPort = 8923;
   appPort = 8081;
   macroetymPort = 8501;
