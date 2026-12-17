@@ -177,11 +177,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797444442,
-        "narHash": "sha256-7Ui8/4R2h9lbzriCIDVVORYpD+NHFaqi2seKmHuxNwA=",
+        "lastModified": 1797485490,
+        "narHash": "sha256-IvINk4C/txtZ/o9Cou94VSwWxHXLsFkBeHWKICjNaYs=",
         "ref": "refs/heads/next",
-        "rev": "aa2403aa15fc6203414c79d26b641ce6e21b08c5",
-        "revCount": 174,
+        "rev": "cebd96d9ec8264b8b839f53986e06de28d7c46c0",
+        "revCount": 176,
         "type": "git",
         "url": "file:///home/jon/Programaroj/macro-etym"
       },
