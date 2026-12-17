@@ -1024,8 +1024,9 @@ fn decode_minhash_hex(hex_str: &str) -> Option<[u32; 64]> {
         return None;
     }
     let mut sig = [0u32; 64];
-    for (slot, chunk) in sig.iter_mut().zip(bytes.chunks_exact(4)) {
-        *slot = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    let (chunks, _) = bytes.as_chunks::<4>();
+    for (slot, &chunk) in sig.iter_mut().zip(chunks) {
+        *slot = u32::from_be_bytes(chunk);
     }
     Some(sig)
 }
