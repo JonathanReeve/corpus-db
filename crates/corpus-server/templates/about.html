@@ -38,10 +38,12 @@
     <ul class="timeline">
       <li>
         <div class="timeline-date">2026 — Corpus-DB v2</div>
-        <strong>Pure Rust + NixOS Architecture</strong><br/>
+        <strong>Pure Rust + NixOS Architecture &amp; Multi-Source TEI P5</strong><br/>
         Rebuilt around immutable versioned snapshots combining Oxigraph (LRM/BIBFRAME WEMI RDF quads),
         SQLite + FTS5 BM25/KWIC search, content-addressed zstd text blobs, Apache Parquet bulk exports,
-        Wikidata &amp; Open Library enrichment, and researcher-friendly ORCID/GitHub API keys.
+        Qwen3 semantic embeddings &amp; UMAP corpus maps, Wikidata &amp; Open Library enrichment,
+        scholarly TEI P5 XML ingestion across 28 open repositories (Open Editions, CDRH Austen Said, DraCor,
+        Walt Whitman Archive, COST ELTeC), and researcher-friendly ORCID/GitHub API keys.
       </li>
       <li>
         <div class="timeline-date">August 2020 — Publication (Abstract)</div>
@@ -87,13 +89,32 @@
     <ul>
       <li><strong>Dual-Layer Archival Preservation:</strong> Original source markup is preserved alongside boilerplate-stripped semantic HTML5, clean plain text, and structural chapter/paratext JSON.</li>
       <li><strong>Paratext Separated, Never Deleted:</strong> Legal headers and footers are stripped, while prefaces, dedications, tables of contents, epilogues, and footnotes are isolated as <code>frontmatter</code> and <code>backmatter</code>.</li>
-      <li><strong>WEMI Bibliographic Graph:</strong> Works, Expressions, and Manifestations are modeled in LRM/BIBFRAME RDF across named provenance graphs (Project Gutenberg, Wikidata, Open Library), preferring complete canonical editions over split volumes.</li>
-      <li><strong>Open Scholarship, Anti-LLM-Scraping:</strong> Metadata, facets, charts, and KWIC concordance snippets are open to all; full-text downloads and SPARQL use free ORCID/GitHub researcher keys with fair daily download budgets.</li>
+      <li><strong>WEMI Bibliographic Graph:</strong> Works, Expressions, and Manifestations are modeled in LRM/BIBFRAME RDF across named provenance graphs (Project Gutenberg, Wikidata, Open Library, and scholarly TEI repositories), automatically promoting verified TEI P5 editions and complete canonical texts over split volumes.</li>
+      <li><strong>Open Scholarship, Anti-LLM-Scraping:</strong> Metadata, facets, charts, and KWIC concordance snippets are open to all; full-text downloads, raw TEI XML, and SPARQL use free ORCID/GitHub researcher keys with fair daily download budgets.</li>
     </ul>
     <div class="flex-row mt-2">
       <a class="btn" href="/browse">Open Subcorpus Builder</a>
       <a class="btn btn-secondary" href="/stats">Explore Stats</a>
     </div>
   </div>
+</section>
+
+<section class="card mt-2">
+  <h2>Integrated Text Sources &amp; Scholarly TEI P5 Archives</h2>
+  <p class="muted">
+    Every manifestation records its exact upstream source, commit SHA or record identifier, and SPDX license.
+    Where a scholarly TEI P5 edition matches an existing Project Gutenberg Work (via Wikidata QID or normalized
+    author/title alignment), both manifestations stay linked under the same canonical Work while the TEI edition is
+    promoted to <code>gold_tei</code>.
+  </p>
+  <ul class="mt-1">
+    <li><strong>Project Gutenberg:</strong> US Public Domain literary corpus (HTML5 / Distributed Proofreaders &amp; plain text), cleaned of license boilerplate and structurally segmented into frontmatter, chapters, and backmatter.</li>
+    <li><strong>Open Editions</strong> (<a href="https://github.com/open-editions" target="_blank" rel="noopener">github.com/open-editions</a>): Commit-pinned scholarly TEI P5 editions of Joyce (<em>Ulysses</em>, <em>Dubliners</em>, <em>A Portrait of the Artist as a Young Man</em>, <em>Finnegans Wake</em>), Eliot (<em>Middlemarch</em>), Austen (<em>Mansfield Park</em>, <em>Northanger Abbey</em>), and Trollope (<em>The Warden</em>).</li>
+    <li><strong>Austen Said (UNL CDRH)</strong> (<a href="https://github.com/CDRH/data_austen" target="_blank" rel="noopener">CDRH/data_austen</a>): Speaker-annotated TEI P5 editions of all six major Jane Austen novels (<code>CC-BY-NC-SA-3.0</code>).</li>
+    <li><strong>DraCor — Drama Corpora Project</strong> (<a href="https://dracor.org/" target="_blank" rel="noopener">dracor.org</a>): 18 European, American, and classical TEI P5 drama corpora (Shakespeare, English, American, French, German, Russian, Italian, Spanish, Calderón, Dutch, Swedish, Polish, Ibsen, Greek, Roman, Neo-Latin, Lacy's Acting Editions, and GerShDraCor) with structured acts, scenes, speeches, and embedded Wikidata QIDs.</li>
+    <li><strong>Walt Whitman Archive</strong> (<a href="https://whitmanarchive.org/" target="_blank" rel="noopener">whitmanarchive.org</a>): Published primary TEI P5 editions including all seven historical editions of <em>Leaves of Grass</em> (1855–1892) aligned under one canonical Work.</li>
+    <li><strong>COST ELTeC — European Literary Text Collection</strong> (<a href="https://distantreading.net/eltec/" target="_blank" rel="noopener">COST-ELTeC</a>): 584 curated 19th-century European TEI P5 novels across English, French, German, Spanish, Italian, and Portuguese (<code>CC-BY-4.0</code>).</li>
+    <li><strong>Authority &amp; Bibliographic Enrichment:</strong> Linked metadata, original publication dates, genres, settings, and biographical data reconciled from <strong>Wikidata</strong>, <strong>Open Library</strong>, Wikipedia author bibliographies, and corpus-internal literary reference works.</li>
+  </ul>
 </section>
 {% endblock %}

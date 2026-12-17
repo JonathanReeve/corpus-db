@@ -380,6 +380,19 @@ pub async fn robots_txt() -> Response {
         .into_response()
 }
 
+pub async fn favicon_svg() -> Response {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#2c4f7c"/><path d="M16 17h13c4 0 7 2 7 6v24c-2-2-5-3-8-3H16V17zm32 0H35c-4 0-7 2-7 6v24c2-2 5-3 8-3h12V17z" fill="none" stroke="#faf9f6" stroke-width="3.5" stroke-linejoin="round"/><line x1="21" y1="26" x2="29" y2="26" stroke="#e09f3e" stroke-width="2.5" stroke-linecap="round"/><line x1="21" y1="33" x2="29" y2="33" stroke="#e09f3e" stroke-width="2.5" stroke-linecap="round"/><line x1="35" y1="26" x2="43" y2="26" stroke="#e09f3e" stroke-width="2.5" stroke-linecap="round"/><line x1="35" y1="33" x2="43" y2="33" stroke="#e09f3e" stroke-width="2.5" stroke-linecap="round"/></svg>"##;
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        svg,
+    )
+        .into_response()
+}
+
 pub async fn home_page(State(state): State<AppState>) -> Result<Html<String>, ApiError> {
     let triple_count = state.current_snapshot().manifest.triple_count;
     let stats = tokio::task::spawn_blocking(move || state.cached_stats())
@@ -629,6 +642,7 @@ fn build_api_url(base_url: &str, filter: &WorksFilter) -> String {
     push("setting", filter.setting.as_deref());
     push("lang", filter.lang.as_deref());
     push("quality", filter.quality.as_deref());
+    push("source", filter.source.as_deref());
     push("license", filter.license.as_deref());
     if let Some(y) = filter.year_min {
         params.push(format!("year_min={y}"));

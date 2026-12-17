@@ -570,6 +570,10 @@ pub struct CorpusCharts {
     pub top_lcc: Vec<LabeledCount>,
     pub top_genres: Vec<LabeledCount>,
     pub quality_tiers: Vec<LabeledCount>,
+    #[serde(default)]
+    pub tei_sources: Vec<LabeledCount>,
+    #[serde(default)]
+    pub tei_words_by_source: Vec<LabeledCount>,
     pub author_genders: Vec<LabeledCount>,
     pub coverage: EnrichmentCoverage,
 }
@@ -608,6 +612,12 @@ pub struct SnapshotStats {
     pub manifestation_count: i64,
     pub agent_count: i64,
     pub total_words: i64,
+    #[serde(default)]
+    pub tei_count: i64,
+    #[serde(default)]
+    pub tei_words: i64,
+    #[serde(default)]
+    pub tei_work_count: i64,
 }
 
 /// Immutable snapshot manifest written to `releases/<timestamp>/manifest.json`.

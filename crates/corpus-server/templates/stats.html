@@ -6,9 +6,9 @@
 <section class="hero">
   <h1>Corpus Statistics &amp; Analytics</h1>
   <p class="lead">
-    Live interactive overview of snapshot <code>{{ stats.snapshot_id }}</code> — covering structural chapter counts,
-    word-count rankings, historical publication decades, languages, Library of Congress classes, Wikidata genres,
-    and linked-data enrichment coverage.
+    Live interactive overview of snapshot <code>{{ stats.snapshot_id }}</code> — covering scholarly TEI P5 XML
+    editions by source, quality tiers, structural chapter counts, word-count rankings, historical publication
+    decades, languages, Library of Congress classes, Wikidata genres, and linked-data enrichment coverage.
   </p>
 </section>
 
@@ -22,6 +22,14 @@
     <div class="stat-label">Manifestations <span class="info-tip" tabindex="0" data-tip="Individual concrete editions or digital texts (e.g., Project Gutenberg #1342) belonging to a Work.">i</span></div>
   </div>
   <div class="stat-card">
+    <div class="stat-value"><a href="/browse?quality=gold_tei" style="color:inherit;text-decoration:none;">{{ stats.tei_count }}</a></div>
+    <div class="stat-label">Gold TEI P5 Editions <span class="info-tip" tabindex="0" data-tip="Scholarly TEI P5 XML editions covering {{ stats.tei_work_count }} canonical works and {{ stats.tei_words }} indexed words across Open Editions, Austen Said, DraCor, Whitman Archive, and COST ELTeC.">i</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value">{{ stats.tei_words }}</div>
+    <div class="stat-label">TEI P5 Words <span class="info-tip" tabindex="0" data-tip="Total cleaned bodymatter and paratext words extracted from scholarly TEI P5 XML editions.">i</span></div>
+  </div>
+  <div class="stat-card">
     <div class="stat-value">{{ stats.agent_count }}</div>
     <div class="stat-label">Authors &amp; Agents</div>
   </div>
@@ -32,6 +40,19 @@
   <div class="stat-card">
     <div class="stat-value">{{ triple_count }}</div>
     <div class="stat-label">WEMI RDF Quads <span class="info-tip" tabindex="0" data-tip="RDF statements organized by the IFLA LRM / WEMI model (Work, Expression, Manifestation, Item) across named provenance graphs.">i</span></div>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="chart-card">
+    <h2>Scholarly TEI P5 Editions by Source <span class="info-tip" tabindex="0" data-tip="Number of Gold TEI P5 XML manifestations per upstream repository (DraCor, COST ELTeC, Walt Whitman Archive, Open Editions, CDRH Austen Said). Select any bar to browse that source.">i</span></h2>
+    <p class="muted">Select a source bar to browse its commit-pinned TEI P5 editions.</p>
+    <div class="chart-wrap-tall"><canvas id="chart-tei-sources"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h2>Manifestations by Quality Tier <span class="info-tip" tabindex="0" data-tip="Source encoding tier used to rank alternate editions of the same Work: Gold TEI P5 (rank 50) > DP HTML5 (35) > Legacy PG HTML (20) > Plain Text (10).">i</span></h2>
+    <p class="muted">Select a tier to filter works by encoding quality.</p>
+    <div class="chart-wrap-tall"><canvas id="chart-quality-tiers"></canvas></div>
   </div>
 </section>
 
@@ -180,6 +201,73 @@ function buildCharts(data) {
       e.native.target.style.cursor = els.length ? 'pointer' : 'default';
     }
   };
+
+  // 0a. Scholarly TEI P5 Editions by Source
+  const teiSources = data.tei_sources || [];
+  activeCharts.push(new Chart(document.getElementById('chart-tei-sources'), {
+    type: 'bar',
+    plugins: [canvasBgPlugin],
+    data: {
+      labels: teiSources.map(b => b.label),
+      datasets: [{
+        label: 'TEI P5 Editions',
+        data: teiSources.map(b => b.count),
+        backgroundColor: isDark ? '#5aa469' : '#2f7a4d',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      onHover: hoverPointer,
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      onClick: (_, els) => {
+        if (els.length) {
+          const src = teiSources[els[0].index].label;
+          window.location.href = '/browse?source=' + encodeURIComponent(src);
+        }
+      },
+      scales: { x: makeAxis({ beginAtZero: true }), y: makeAxis() }
+    }
+  }));
+
+  // 0b. Manifestations by Quality Tier
+  const tierNames = {
+    gold_tei: 'Gold TEI P5 XML',
+    gold_se_xhtml: 'Gold Standard Ebooks XHTML',
+    dp_html5: 'Project Gutenberg HTML5',
+    legacy_pg_html: 'Legacy PG HTML',
+    plain_text: 'Plain Text'
+  };
+  const qTiers = data.quality_tiers || [];
+  activeCharts.push(new Chart(document.getElementById('chart-quality-tiers'), {
+    type: 'bar',
+    plugins: [canvasBgPlugin],
+    data: {
+      labels: qTiers.map(b => tierNames[b.label] || b.label),
+      datasets: [{
+        label: 'Manifestations',
+        data: qTiers.map(b => b.count),
+        backgroundColor: qTiers.map(b => b.label === 'gold_tei' ? '#e09f3e' : (isDark ? '#6c9cd1' : '#2c4f7c')),
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      onHover: hoverPointer,
+      plugins: { legend: { display: false }, tooltip: baseTooltip },
+      onClick: (_, els) => {
+        if (els.length) {
+          const q = qTiers[els[0].index].label;
+          window.location.href = '/browse?quality=' + encodeURIComponent(q);
+        }
+      },
+      scales: { x: makeAxis({ beginAtZero: true }), y: makeAxis() }
+    }
+  }));
 
   // 1. Top 25 by Chapters
   activeCharts.push(new Chart(document.getElementById('chart-top-chapters'), {

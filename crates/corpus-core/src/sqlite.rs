@@ -808,6 +808,12 @@ impl SqliteIndex {
             [],
             |r| r.get(0),
         )?;
+        let (tei_count, tei_words, tei_work_count): (i64, i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(word_count), 0), COUNT(DISTINCT work_id)
+             FROM manifestations WHERE quality_tier = 'gold_tei'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
 
         Ok(SnapshotStats {
             snapshot_id,
@@ -816,6 +822,9 @@ impl SqliteIndex {
             manifestation_count,
             agent_count,
             total_words,
+            tei_count,
+            tei_words,
+            tei_work_count,
         })
     }
 
@@ -963,6 +972,16 @@ impl SqliteIndex {
         let quality_tiers = simple_facet(
             "SELECT quality_tier, COUNT(*) AS c FROM manifestations GROUP BY quality_tier ORDER BY c DESC",
         )?;
+        let tei_sources = simple_facet(
+            "SELECT source_id, COUNT(*) AS c FROM manifestations
+             WHERE quality_tier = 'gold_tei'
+             GROUP BY source_id ORDER BY c DESC",
+        )?;
+        let tei_words_by_source = simple_facet(
+            "SELECT source_id, COALESCE(SUM(word_count), 0) AS w FROM manifestations
+             WHERE quality_tier = 'gold_tei'
+             GROUP BY source_id ORDER BY w DESC",
+        )?;
         let author_genders = simple_facet(
             "SELECT COALESCE(gender, 'unknown') AS g, COUNT(*) AS c
              FROM agents GROUP BY g ORDER BY c DESC LIMIT 8",
@@ -1011,6 +1030,8 @@ impl SqliteIndex {
             top_lcc,
             top_genres,
             quality_tiers,
+            tei_sources,
+            tei_words_by_source,
             author_genders,
             coverage: EnrichmentCoverage {
                 total_works,

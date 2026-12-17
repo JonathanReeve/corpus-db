@@ -53,6 +53,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/docs", get(api::scalar_docs))
         .route("/static/style.css", get(web::stylesheet))
         .route("/robots.txt", get(web::robots_txt))
+        .route("/favicon.svg", get(web::favicon_svg))
+        .route("/favicon.ico", get(web::favicon_svg))
         // OAuth2 & Account management
         .route("/auth/login/orcid", get(oauth::login_orcid))
         .route("/auth/callback/orcid", get(oauth::callback_orcid))
