@@ -19,7 +19,7 @@ pub use export::{export_manifestations_parquet, export_works_parquet};
 pub use model::*;
 pub use rdf::{RdfStore, work_to_canonical_quads};
 pub use snapshot::Snapshot;
-pub use sqlite::{SqliteIndex, sanitize_fts5_query};
+pub use sqlite::{MinhashSeed, SqliteIndex, WorkAlignmentSeed, sanitize_fts5_query};
 pub use subcorpora::{
     SubcorpusDetail, SubcorpusFilter, SubcorpusSpec, SubcorpusSummary, featured_subcorpora,
     find_subcorpus,

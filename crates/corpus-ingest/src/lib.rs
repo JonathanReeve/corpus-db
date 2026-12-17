@@ -22,7 +22,10 @@ pub use tei::{
     ParsedTeiDocument, TeiProvenanceOverrides, assemble_modular_tei, parse_tei_p5,
     resolve_tei_license,
 };
-pub use tei_ingest::{TeiIngestManifest, TeiIngestReport, TeiManifestEntry, ingest_tei_manifest};
+pub use tei_ingest::{
+    TeiIngestManifest, TeiIngestOptions, TeiIngestReport, TeiManifestEntry, ingest_tei_manifest,
+    ingest_tei_manifest_with_options,
+};
 
 #[cfg(test)]
 mod tests {
@@ -470,5 +473,27 @@ mod tests {
             .load_tei("austen-said:aus.001@deadbeef")
             .expect("load tei");
         assert!(tei_raw.contains("<TEI"));
+    }
+
+    #[test]
+    fn work_aligner_normalizes_dates_diacritics_and_subtitles() {
+        use crate::tei_ingest::{core_align_title, extract_surname, norm_align_title};
+
+        assert_eq!(extract_surname("Charles Dickens, 1812-1870"), "dickens");
+        assert_eq!(extract_surname("Austen, Jane (1775-1817)"), "austen");
+        assert_eq!(extract_surname("Honoré de Balzac"), "balzac");
+        assert_eq!(extract_surname("Sir Walter Scott, 1771-1832"), "scott");
+
+        assert_eq!(
+            norm_align_title("Frankenstein, or, The Modern Prometheus"),
+            "frankenstein"
+        );
+        assert_eq!(norm_align_title("Les Misérables"), "miserables");
+        assert_eq!(
+            core_align_title(&norm_align_title(
+                "The Life and Strange Surprizing Adventures of Robinson Crusoe"
+            )),
+            "robinson crusoe"
+        );
     }
 }

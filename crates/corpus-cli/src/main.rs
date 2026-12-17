@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use corpus_core::{Snapshot, WorksFilter};
 use corpus_ingest::{
-    BuildConfig, GutenbergAdapter, MirrorConfig, build_snapshot, ingest_tei_manifest, run_pg_mirror,
+    BuildConfig, GutenbergAdapter, MirrorConfig, TeiIngestOptions, build_snapshot,
+    ingest_tei_manifest_with_options, run_pg_mirror,
 };
 use corpus_server::auth::AuthStore;
 use corpus_server::{ServerConfig, serve};
@@ -73,6 +74,12 @@ enum Cmd {
         /// Skip writing RDF quads into Oxigraph (useful for rapid dry-runs)
         #[arg(long, default_value_t = false)]
         skip_rdf: bool,
+        /// Only update `meta.sqlite` (or `--meta-db`) and `blobs/`, skipping `index.sqlite` FTS5 and Oxigraph
+        #[arg(long, default_value_t = false)]
+        meta_only: bool,
+        /// Optional staging SQLite metadata DB path (e.g. `meta.sqlite.stage`)
+        #[arg(long)]
+        meta_db: Option<PathBuf>,
     },
 
     /// Verify checksums, zstd blobs, SQLite index, and Oxigraph store of a snapshot
@@ -274,8 +281,18 @@ async fn main() -> Result<()> {
             snapshot_dir,
             manifest,
             skip_rdf,
+            meta_only,
+            meta_db,
         } => {
-            let report = ingest_tei_manifest(&snapshot_dir, &manifest, skip_rdf)?;
+            let report = ingest_tei_manifest_with_options(
+                &snapshot_dir,
+                &manifest,
+                &TeiIngestOptions {
+                    skip_rdf,
+                    meta_only,
+                    meta_db_override: meta_db,
+                },
+            )?;
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
 

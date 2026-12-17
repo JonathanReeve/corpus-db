@@ -16,6 +16,8 @@ import json
 import os
 import re
 import subprocess
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -167,9 +169,51 @@ ELTEC_REPOS: list[tuple[str, str]] = [
     ("COST-ELTeC/ELTeC-por", "por"),
 ]
 
+# Wave 3: Remaining COST-ELTeC European novel corpora (sparse-cloned level1/level0 only!)
+ELTEC_MORE_REPOS: list[tuple[str, str]] = [
+    ("COST-ELTeC/ELTeC-cze", "cze"),
+    ("COST-ELTeC/ELTeC-fra-ext1", "fra-ext1"),
+    ("COST-ELTeC/ELTeC-fra-ext2", "fra-ext2"),
+    ("COST-ELTeC/ELTeC-fra-ext3", "fra-ext3"),
+    ("COST-ELTeC/ELTeC-geo", "geo"),
+    ("COST-ELTeC/ELTeC-gle", "gle"),
+    ("COST-ELTeC/ELTeC-gre", "gre"),
+    ("COST-ELTeC/ELTeC-gsw", "gsw"),
+    ("COST-ELTeC/ELTeC-hrv", "hrv"),
+    ("COST-ELTeC/ELTeC-hun", "hun"),
+    ("COST-ELTeC/ELTeC-lav", "lav"),
+    ("COST-ELTeC/ELTeC-lit", "lit"),
+    ("COST-ELTeC/ELTeC-lit-ext", "lit-ext"),
+    ("COST-ELTeC/ELTeC-nor", "nor"),
+    ("COST-ELTeC/ELTeC-nor-ext", "nor-ext"),
+    ("COST-ELTeC/ELTeC-pol", "pol"),
+    ("COST-ELTeC/ELTeC-por-ext", "por-ext"),
+    ("COST-ELTeC/ELTeC-rom", "rom"),
+    ("COST-ELTeC/ELTeC-rom-ext", "rom-ext"),
+    ("COST-ELTeC/ELTeC-rus", "rus"),
+    ("COST-ELTeC/ELTeC-slv", "slv"),
+    ("COST-ELTeC/ELTeC-srp", "srp"),
+    ("COST-ELTeC/ELTeC-srp-ext", "srp-ext"),
+    ("COST-ELTeC/ELTeC-swe", "swe"),
+    ("COST-ELTeC/ELTeC-ukr", "ukr"),
+]
 
-def git_mirror_repo(repo_slug: str, dest_dir: Path, no_pull: bool = False) -> tuple[str, str]:
-    """Shallow-clone or update a GitHub repo and return (full_commit_sha, commit_iso_date)."""
+# Wave 3: Perseus Digital Library & Open Greek and Latin (CTS TEI P5)
+PERSEUS_REPOS: list[tuple[str, str, str, str]] = [
+    ("PerseusDL/canonical-engLit", "perseus-eng", "en", "CC-BY-SA-4.0"),
+    ("PerseusDL/canonical-latinLit", "perseus-lat", "la", "CC-BY-SA-4.0"),
+    ("PerseusDL/canonical-greekLit", "perseus-grc", "grc", "CC-BY-SA-4.0"),
+    ("OpenGreekAndLatin/First1KGreek", "first1k-greek", "grc", "CC-BY-SA-4.0"),
+]
+
+
+def git_mirror_repo(
+    repo_slug: str,
+    dest_dir: Path,
+    no_pull: bool = False,
+    sparse_paths: list[str] | None = None,
+) -> tuple[str, str]:
+    """Shallow-clone (optionally sparse) or update a GitHub repo and return (full_commit_sha, commit_iso_date)."""
     url = f"https://github.com/{repo_slug}.git"
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
     if (dest_dir / ".git").exists():
@@ -179,10 +223,30 @@ def git_mirror_repo(repo_slug: str, dest_dir: Path, no_pull: bool = False) -> tu
                 check=False,
             )
     else:
-        subprocess.run(
-            ["git", "clone", "--depth", "1", "--quiet", url, str(dest_dir)],
-            check=True,
-        )
+        if sparse_paths:
+            subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--filter=blob:none",
+                    "--sparse",
+                    "--quiet",
+                    url,
+                    str(dest_dir),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(dest_dir), "sparse-checkout", "set", *sparse_paths],
+                check=True,
+            )
+        else:
+            subprocess.run(
+                ["git", "clone", "--depth", "1", "--quiet", url, str(dest_dir)],
+                check=True,
+            )
     sha = subprocess.check_output(
         ["git", "-C", str(dest_dir), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -339,20 +403,26 @@ def collect_whitman(mirror_root: Path, no_pull: bool = False) -> list[dict[str, 
     return entries
 
 
-def collect_eltec(mirror_root: Path, no_pull: bool = False) -> list[dict[str, Any]]:
+def collect_eltec(
+    mirror_root: Path,
+    repos: list[tuple[str, str]] = ELTEC_REPOS,
+    no_pull: bool = False,
+) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
-    for repo, lang_tag in ELTEC_REPOS:
+    for repo, lang_tag in repos:
         dest = mirror_root / "eltec" / repo.split("/", 1)[1]
-        print(f"  [eltec] mirroring {repo}...", flush=True)
+        print(f"  [eltec] mirroring {repo} (sparse level1/level0)...", flush=True)
         try:
-            sha, cdate = git_mirror_repo(repo, dest, no_pull=no_pull)
+            sha, cdate = git_mirror_repo(
+                repo, dest, no_pull=no_pull, sparse_paths=["level1", "level0"]
+            )
         except Exception as e:
             print(f"    WARNING: failed to mirror {repo}: {e}", flush=True)
             continue
         short = sha[:7]
         # Prefer level1 clean TEI P5 (level0 is simpler, level2 is POS-annotated)
         lvl = dest / "level1"
-        if not lvl.exists():
+        if not lvl.exists() or not any(lvl.glob("*.xml")):
             lvl = dest / "level0"
         if not lvl.exists():
             continue
@@ -375,6 +445,158 @@ def collect_eltec(mirror_root: Path, no_pull: bool = False) -> list[dict[str, An
     return entries
 
 
+def collect_tcp(
+    mirror_root: Path,
+    repo: str,
+    source_id: str,
+    subdir: str,
+    no_pull: bool = False,
+) -> list[dict[str, Any]]:
+    dest = mirror_root / "tcp" / repo.split("/", 1)[1]
+    print(f"  [{source_id}] mirroring {repo}...", flush=True)
+    sha, cdate = git_mirror_repo(repo, dest, no_pull=no_pull)
+    short = sha[:7]
+    root = dest / subdir if (dest / subdir).exists() else dest
+    xmls = sorted(root.rglob("*.xml"))
+    print(f"    -> {len(xmls):,d} TEI XML texts @ {short}", flush=True)
+    entries: list[dict[str, Any]] = []
+    for p in xmls:
+        rel = p.relative_to(dest).as_posix()
+        stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", p.stem)
+        entries.append(
+            {
+                "source_id": source_id,
+                "source_record_id": f"{stem}@{short}",
+                "manifestation_id": f"{source_id}:{stem}@{short}",
+                "source_url": f"https://github.com/{repo}/blob/{sha}/{rel}",
+                "issued_date": cdate,
+                "tei_path": str(p.resolve()),
+                "default_license_spdx": "CC0-1.0",
+                "language_override": "en",
+            }
+        )
+    return entries
+
+
+def collect_iu_zip_repo(
+    mirror_root: Path,
+    repo: str,
+    source_id: str,
+    zip_name: str,
+    default_lic: str,
+    no_pull: bool = False,
+) -> list[dict[str, Any]]:
+    dest = mirror_root / "iu" / repo.split("/", 1)[1]
+    print(f"  [{source_id}] mirroring {repo}...", flush=True)
+    sha, cdate = git_mirror_repo(repo, dest, no_pull=no_pull)
+    short = sha[:7]
+    zp = dest / zip_name
+    extracted = dest / "extracted"
+    if not extracted.exists() or not any(extracted.rglob("*.xml")):
+        # Handle Git LFS pointer transparently via GitHub media endpoint
+        if zp.exists() and zp.stat().st_size < 1024:
+            head = zp.read_bytes()[:120]
+            if b"git-lfs.github.com" in head:
+                media_url = f"https://media.githubusercontent.com/media/{repo}/{sha}/{zip_name}"
+                print(f"    downloading LFS zip {media_url}...", flush=True)
+                req = urllib.request.Request(media_url, headers={"User-Agent": "corpus-db/2.0"})
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    zp.write_bytes(resp.read())
+        if not zp.exists() or not zipfile.is_zipfile(zp):
+            print(f"    WARNING: {zp} is not a valid zip archive; skipping", flush=True)
+            return []
+        extracted.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zp) as zf:
+            for member in zf.infolist():
+                if member.filename.lower().endswith(".xml") and not member.is_dir():
+                    target = extracted / Path(member.filename).name
+                    target.write_bytes(zf.read(member))
+    xmls = sorted(extracted.rglob("*.xml"))
+    print(f"    -> {len(xmls):,d} TEI XML texts @ {short}", flush=True)
+    entries: list[dict[str, Any]] = []
+    for p in xmls:
+        stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", p.stem)
+        entries.append(
+            {
+                "source_id": source_id,
+                "source_record_id": f"{stem}@{short}",
+                "manifestation_id": f"{source_id}:{stem}@{short}",
+                "source_url": f"https://github.com/{repo}/blob/{sha}/{zip_name}",
+                "issued_date": cdate,
+                "tei_path": str(p.resolve()),
+                "default_license_spdx": default_lic,
+                "language_override": "en",
+            }
+        )
+    return entries
+
+
+def collect_perseus(mirror_root: Path, no_pull: bool = False) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for repo, source_id, lang, lic in PERSEUS_REPOS:
+        dest = mirror_root / "perseus" / repo.split("/", 1)[1]
+        print(f"  [{source_id}] mirroring {repo}...", flush=True)
+        try:
+            sha, cdate = git_mirror_repo(repo, dest, no_pull=no_pull)
+        except Exception as e:
+            print(f"    WARNING: failed to mirror {repo}: {e}", flush=True)
+            continue
+        short = sha[:7]
+        data_dir = dest / "data"
+        if not data_dir.exists():
+            data_dir = dest
+        xmls = [
+            p
+            for p in sorted(data_dir.rglob("*.xml"))
+            if p.name != "__cts__.xml" and not p.name.startswith(".")
+        ]
+        print(f"    -> {len(xmls):,d} TEI XML texts @ {short}", flush=True)
+        for p in xmls:
+            rel = p.relative_to(dest).as_posix()
+            stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", p.stem)
+            entries.append(
+                {
+                    "source_id": source_id,
+                    "source_record_id": f"{stem}@{short}",
+                    "manifestation_id": f"{source_id}:{stem}@{short}",
+                    "source_url": f"https://github.com/{repo}/blob/{sha}/{rel}",
+                    "issued_date": cdate,
+                    "tei_path": str(p.resolve()),
+                    "default_license_spdx": lic,
+                    "language_override": lang if source_id == "perseus-eng" else None,
+                }
+            )
+    return entries
+
+
+def collect_elte_poetry(mirror_root: Path, no_pull: bool = False) -> list[dict[str, Any]]:
+    repo = "ELTE-DH/poetry-corpus"
+    dest = mirror_root / "elte" / "poetry-corpus"
+    print(f"  [elte-poetry] mirroring {repo} (sparse level1)...", flush=True)
+    sha, cdate = git_mirror_repo(repo, dest, no_pull=no_pull, sparse_paths=["level1"])
+    short = sha[:7]
+    lvl = dest / "level1"
+    xmls = sorted(lvl.rglob("*.xml")) if lvl.exists() else []
+    print(f"    -> {len(xmls):,d} TEI XML poems @ {short}", flush=True)
+    entries: list[dict[str, Any]] = []
+    for p in xmls:
+        rel = p.relative_to(dest).as_posix()
+        stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", p.stem)
+        entries.append(
+            {
+                "source_id": "elte-poetry",
+                "source_record_id": f"{stem}@{short}",
+                "manifestation_id": f"elte:poetry:{stem}@{short}",
+                "source_url": f"https://github.com/{repo}/blob/{sha}/{rel}",
+                "issued_date": cdate,
+                "tei_path": str(p.resolve()),
+                "default_license_spdx": "CC-BY-4.0",
+                "language_override": "hu",
+            }
+        )
+    return entries
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Mirror open TEI P5 repositories and build tei_manifest.json")
     ap.add_argument("--dest", type=Path, default=Path("corpora/tei-mirror"))
@@ -382,7 +604,21 @@ def main() -> None:
         "--sources",
         nargs="+",
         default=["open-editions", "austen-said", "dracor"],
-        choices=["open-editions", "austen-said", "dracor", "whitman", "eltec"],
+        choices=[
+            "open-editions",
+            "austen-said",
+            "dracor",
+            "whitman",
+            "eltec",
+            "eltec-more",
+            "ecco-tcp",
+            "evans-tcp",
+            "vwwp",
+            "indiana-authors",
+            "wright",
+            "perseus",
+            "elte-poetry",
+        ],
     )
     ap.add_argument("--dracor-only", nargs="*", default=None, help="Optional subset of DraCor short names (e.g. shake eng am greek rom)")
     ap.add_argument("--no-pull", action="store_true", help="Do not git pull existing mirrored repos; regenerate manifest from local checkout")
@@ -403,7 +639,39 @@ def main() -> None:
     if "whitman" in args.sources:
         all_entries.extend(collect_whitman(dest, no_pull=args.no_pull))
     if "eltec" in args.sources:
-        all_entries.extend(collect_eltec(dest, no_pull=args.no_pull))
+        all_entries.extend(collect_eltec(dest, repos=ELTEC_REPOS, no_pull=args.no_pull))
+    if "eltec-more" in args.sources:
+        all_entries.extend(collect_eltec(dest, repos=ELTEC_MORE_REPOS, no_pull=args.no_pull))
+    if "ecco-tcp" in args.sources:
+        all_entries.extend(
+            collect_tcp(dest, "Text-Creation-Partnership/ECCO-TCP", "ecco-tcp", "ecco_all", no_pull=args.no_pull)
+        )
+    if "evans-tcp" in args.sources:
+        all_entries.extend(
+            collect_tcp(dest, "Text-Creation-Partnership/Evans-TCP", "evans-tcp", "evans", no_pull=args.no_pull)
+        )
+    if "vwwp" in args.sources:
+        all_entries.extend(
+            collect_iu_zip_repo(
+                dest, "iulibdcs/Victorian-Women-Writers-Project", "vwwp", "vwwp_tei.zip", "CC-BY-4.0", no_pull=args.no_pull
+            )
+        )
+    if "indiana-authors" in args.sources:
+        all_entries.extend(
+            collect_iu_zip_repo(
+                dest, "iulibdcs/Indiana-Authors-and-Their-Books", "indiana-authors", "inauthors_tei.zip", "CC-BY-4.0", no_pull=args.no_pull
+            )
+        )
+    if "wright" in args.sources:
+        all_entries.extend(
+            collect_iu_zip_repo(
+                dest, "iulibdcs/Wright-American-Fiction", "wright", "wright_tei.zip", "LicenseRef-US-Public-Domain", no_pull=args.no_pull
+            )
+        )
+    if "perseus" in args.sources:
+        all_entries.extend(collect_perseus(dest, no_pull=args.no_pull))
+    if "elte-poetry" in args.sources:
+        all_entries.extend(collect_elte_poetry(dest, no_pull=args.no_pull))
 
     out_path = args.out or (dest / "tei_manifest.json")
     out_path.write_text(json.dumps({"entries": all_entries}, indent=2), encoding="utf-8")

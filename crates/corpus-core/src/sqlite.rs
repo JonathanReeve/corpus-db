@@ -25,6 +25,27 @@ pub struct SqliteIndex {
     meta_pool: Pool<SqliteConnectionManager>,
 }
 
+/// Lightweight record loaded once at startup to power fast in-memory WEMI Work alignment.
+#[derive(Debug, Clone)]
+pub struct WorkAlignmentSeed {
+    pub work_id: String,
+    pub title: String,
+    pub wikidata_qid: Option<String>,
+    pub primary_language: Option<String>,
+    pub creator_names: Vec<String>,
+    pub best_quality_rank: i32,
+    pub total_downloads: i64,
+}
+
+/// Lightweight MinHash record for content-based LSH deduplication across editions.
+#[derive(Debug, Clone)]
+pub struct MinhashSeed {
+    pub work_id: String,
+    pub language: String,
+    pub word_count: i64,
+    pub minhash_hex: String,
+}
+
 impl SqliteIndex {
     /// Create or open a writable SQLite index for offline snapshot building.
     pub fn create(path: &Path) -> CoreResult<Self> {
@@ -1178,6 +1199,65 @@ impl SqliteIndex {
             )
             .optional()?;
         Ok(found)
+    }
+
+    /// Bulk-load all existing works and creator names from `meta.sqlite` for fast in-memory WEMI alignment.
+    pub fn load_work_alignment_seeds(&self) -> CoreResult<Vec<WorkAlignmentSeed>> {
+        let conn = self.meta_pool.get()?;
+        let mut stmt = conn.prepare(
+            "SELECT w.work_id, w.title, w.wikidata_qid, w.primary_language,
+                    w.best_quality_rank, w.total_downloads,
+                    COALESCE((SELECT GROUP_CONCAT(a.name, '\x1f')
+                              FROM work_agents wa
+                              JOIN agents a ON a.agent_id = wa.agent_id
+                              WHERE wa.work_id = w.work_id AND wa.role = 'creator'), '')
+             FROM works w",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let creators_raw: String = r.get(6)?;
+                let creator_names = if creators_raw.is_empty() {
+                    Vec::new()
+                } else {
+                    creators_raw
+                        .split('\x1f')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                };
+                Ok(WorkAlignmentSeed {
+                    work_id: r.get(0)?,
+                    title: r.get(1)?,
+                    wikidata_qid: r.get(2)?,
+                    primary_language: r.get(3)?,
+                    best_quality_rank: r.get(4)?,
+                    total_downloads: r.get(5)?,
+                    creator_names,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Bulk-load MinHash signatures for all manifestations with at least 300 words for LSH content alignment.
+    pub fn load_minhash_seeds(&self) -> CoreResult<Vec<MinhashSeed>> {
+        let conn = self.meta_pool.get()?;
+        let mut stmt = conn.prepare(
+            "SELECT work_id, language, word_count, minhash_hex
+             FROM manifestations
+             WHERE minhash_hex IS NOT NULL AND LENGTH(minhash_hex) = 512 AND word_count >= 300",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(MinhashSeed {
+                    work_id: r.get(0)?,
+                    language: r.get(1)?,
+                    word_count: r.get(2)?,
+                    minhash_hex: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     /// Look up all `(work_id, title)` candidates authored by a creator matching `surname`
