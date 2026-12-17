@@ -8,6 +8,8 @@ pub mod gutenberg;
 pub mod minhash;
 pub mod mirror;
 pub mod segmenter;
+pub mod tei;
+pub mod tei_ingest;
 
 pub use adapter::{CorpusAdapter, ExtractedText, RawContentKind, RawRecord, SourceMetadata};
 pub use builder::{BuildConfig, BuildReport, build_snapshot, is_partial_volume_title};
@@ -16,6 +18,11 @@ pub use gutenberg::{GutenbergAdapter, clean_marc_title};
 pub use minhash::{compute_minhash_hex, estimate_jaccard_hex};
 pub use mirror::{DEFAULT_PG_MIRRORS, MirrorConfig, build_rsync_args, run_pg_mirror};
 pub use segmenter::{segment_pg_html, segment_plain_text, strip_pg_text_boilerplate};
+pub use tei::{
+    ParsedTeiDocument, TeiProvenanceOverrides, assemble_modular_tei, parse_tei_p5,
+    resolve_tei_license,
+};
+pub use tei_ingest::{TeiIngestManifest, TeiIngestReport, TeiManifestEntry, ingest_tei_manifest};
 
 #[cfg(test)]
 mod tests {
@@ -294,5 +301,160 @@ mod tests {
         assert_eq!(matched.work_qid, "Q150827");
         assert_eq!(matched.original_pub_year, Some(1818));
         assert_eq!(matched.original_language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn tei_p5_parses_dracor_austen_ota_and_rejects_restricted() {
+        // 1. DraCor play with standOff Wikidata QID, drama <sp>/<speaker>/<stage>, CC0
+        let dracor_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <TEI xml:lang="eng" xmlns="http://www.tei-c.org/ns/1.0">
+          <teiHeader>
+            <fileDesc>
+              <titleStmt>
+                <title type="main">Hamlet</title>
+                <author>Shakespeare, William<idno type="wikidata">Q692</idno></author>
+              </titleStmt>
+              <publicationStmt>
+                <availability><licence target="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</licence></availability>
+              </publicationStmt>
+              <sourceDesc><bibl><date when="1603">1603</date></bibl></sourceDesc>
+            </fileDesc>
+          </teiHeader>
+          <standOff>
+            <listRelation>
+              <relation name="wikidata" active="https://dracor.org/entity/shake000001" passive="http://www.wikidata.org/entity/Q41567"/>
+            </listRelation>
+          </standOff>
+          <text>
+            <body>
+              <div type="act"><head>Act I</head>
+                <div type="scene"><head>Scene I</head>
+                  <stage>Enter Bernardo and Francisco.</stage>
+                  <sp><speaker>BERNARDO</speaker><l>Who's there?</l></sp>
+                  <sp><speaker>FRANCISCO</speaker><l>Nay, answer me: stand, and unfold yourself.</l></sp>
+                </div>
+              </div>
+            </body>
+          </text>
+        </TEI>"#;
+
+        let prov = TeiProvenanceOverrides {
+            source_id: "dracor".to_string(),
+            source_record_id: "shake:hamlet@abc1234".to_string(),
+            source_url: Some("https://github.com/dracor-org/shakedracor".to_string()),
+            ..Default::default()
+        };
+        let parsed = parse_tei_p5(dracor_xml, &prov).expect("parse dracor");
+        assert_eq!(parsed.metadata.title, "Hamlet");
+        assert_eq!(parsed.metadata.language, "en");
+        assert_eq!(parsed.metadata.wikidata_qid.as_deref(), Some("Q41567"));
+        assert_eq!(parsed.metadata.original_pub_year, Some(1603));
+        assert_eq!(parsed.metadata.license.as_ref().unwrap().spdx_id, "CC0-1.0");
+        assert!(parsed.extracted.has_drama);
+        assert!(parsed.extracted.has_verse);
+        assert_eq!(parsed.extracted.quality_tier, QualityTier::GoldTei);
+        assert!(
+            parsed
+                .extracted
+                .plain_text
+                .contains("BERNARDO. Who's there?")
+        );
+
+        // 2. Restricted OTA file MUST be rejected (license == None)
+        let restricted_xml = r#"<TEI xmlns="http://www.tei-c.org/ns/1.0">
+          <teiHeader><fileDesc>
+            <titleStmt><title>Secret Text</title></titleStmt>
+            <publicationStmt><availability status="restricted"><p>All rights reserved. Academic use only.</p></availability></publicationStmt>
+          </fileDesc></teiHeader>
+          <text><body><p>Private text here.</p></body></text>
+        </TEI>"#;
+        let p_res = parse_tei_p5(
+            restricted_xml,
+            &TeiProvenanceOverrides {
+                source_id: "ota".to_string(),
+                source_record_id: "ota:9999".to_string(),
+                default_license_spdx: Some("CC-BY-4.0".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("parse restricted");
+        assert!(p_res.metadata.license.is_none());
+    }
+
+    #[test]
+    fn incremental_tei_ingest_upgrades_existing_pg_work_to_gold_tei() {
+        let fixtures = fixtures_dir();
+        let tmp = TempDir::new().expect("tempdir");
+        let snap_dir = tmp.path().join("snap");
+
+        let mut cfg = BuildConfig::new(&snap_dir);
+        cfg.snapshot_id = "tei-align-test".to_string();
+        cfg.wikidata_path = Some(fixtures.join("enrichment/wikidata_sample.ndjson"));
+        cfg.openlibrary_path = Some(fixtures.join("enrichment/openlibrary_works_sample.tsv.gz"));
+        let adapter = GutenbergAdapter;
+        build_snapshot(&[(&adapter, &fixtures.join("pg"))], &cfg).expect("build pg snap");
+
+        // Create a TEI edition of Pride and Prejudice (same QID Q170583) + a new TEI-only work
+        let tei_dir = tmp.path().join("tei");
+        std::fs::create_dir_all(&tei_dir).unwrap();
+        let pp_tei_path = tei_dir.join("pp.xml");
+        std::fs::write(
+            &pp_tei_path,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+            <TEI xml:lang="eng" xmlns="http://www.tei-c.org/ns/1.0">
+              <teiHeader><fileDesc>
+                <titleStmt><title type="main">Pride and Prejudice</title><author>Austen, Jane, 1775-1817</author></titleStmt>
+                <publicationStmt><availability><p>Licensed under http://creativecommons.org/licenses/by-nc-sa/3.0/</p></availability></publicationStmt>
+              </fileDesc></teiHeader>
+              <text><body>
+                <div type="chapter"><head>Chapter 1</head>
+                  <p>It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife. However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families.</p>
+                </div>
+              </body></text>
+            </TEI>"#,
+        )
+        .unwrap();
+
+        let manifest_path = tei_dir.join("manifest.json");
+        let m = TeiIngestManifest {
+            entries: vec![TeiManifestEntry {
+                source_id: "austen-said".to_string(),
+                source_record_id: "aus.001@deadbeef".to_string(),
+                manifestation_id: "austen-said:aus.001@deadbeef".to_string(),
+                source_url: Some(
+                    "https://github.com/CDRH/data_austen/blob/deadbeef/source/tei/aus.001.xml"
+                        .to_string(),
+                ),
+                issued_date: Some("2020-11-02".to_string()),
+                tei_path: Some(pp_tei_path),
+                header_path: None,
+                part_paths: Vec::new(),
+                default_license_spdx: None,
+                wikidata_qid_override: Some("Q170583".to_string()),
+                title_override: None,
+                author_override: None,
+                language_override: None,
+                original_pub_year_override: Some(1813),
+            }],
+        };
+        std::fs::write(&manifest_path, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+
+        let rep = ingest_tei_manifest(&snap_dir, &manifest_path, false).expect("ingest tei");
+        assert_eq!(rep.ingested, 1);
+        assert_eq!(rep.aligned_existing_work, 1);
+        assert_eq!(rep.created_new_work, 0);
+
+        let snap = Snapshot::open(&snap_dir).expect("reopen snapshot");
+        let work_detail = snap.sqlite.get_work("wd:Q170583").expect("Q170583");
+        // Both PG and GoldTei manifestations exist, and GoldTei is automatically promoted to best!
+        assert_eq!(work_detail.manifestations.len(), 2);
+        assert_eq!(
+            work_detail.work.best_manifestation_id.as_deref(),
+            Some("austen-said:aus.001@deadbeef")
+        );
+        let tei_raw = snap
+            .load_tei("austen-said:aus.001@deadbeef")
+            .expect("load tei");
+        assert!(tei_raw.contains("<TEI"));
     }
 }

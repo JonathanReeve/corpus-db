@@ -5,7 +5,9 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use corpus_core::{Snapshot, WorksFilter};
-use corpus_ingest::{BuildConfig, GutenbergAdapter, MirrorConfig, build_snapshot, run_pg_mirror};
+use corpus_ingest::{
+    BuildConfig, GutenbergAdapter, MirrorConfig, build_snapshot, ingest_tei_manifest, run_pg_mirror,
+};
 use corpus_server::auth::AuthStore;
 use corpus_server::{ServerConfig, serve};
 use tracing_subscriber::EnvFilter;
@@ -58,6 +60,19 @@ enum Cmd {
         /// Skip re-decompressing every zstd blob at the end of build (still verifies DBs & exports)
         #[arg(long, default_value_t = false)]
         fast_verify: bool,
+    },
+
+    /// Incrementally ingest TEI P5 editions from a JSON manifest into an existing snapshot
+    IngestTei {
+        /// Existing snapshot directory containing `index.sqlite`, `blobs/`, and `oxigraph/`
+        #[arg(long)]
+        snapshot_dir: PathBuf,
+        /// Path to declarative TEI manifest JSON produced by `tools/mirror_tei.py`
+        #[arg(long)]
+        manifest: PathBuf,
+        /// Skip writing RDF quads into Oxigraph (useful for rapid dry-runs)
+        #[arg(long, default_value_t = false)]
+        skip_rdf: bool,
     },
 
     /// Verify checksums, zstd blobs, SQLite index, and Oxigraph store of a snapshot
@@ -253,6 +268,15 @@ async fn main() -> Result<()> {
                     "enriched_openlibrary": report.enriched_openlibrary,
                 }))?
             );
+        }
+
+        Cmd::IngestTei {
+            snapshot_dir,
+            manifest,
+            skip_rdf,
+        } => {
+            let report = ingest_tei_manifest(&snapshot_dir, &manifest, skip_rdf)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
 
         Cmd::Verify { snapshot_dir } => {

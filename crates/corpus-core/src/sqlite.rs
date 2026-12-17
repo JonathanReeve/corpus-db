@@ -48,6 +48,27 @@ impl SqliteIndex {
         Ok(Self { pool, meta_pool })
     }
 
+    /// Open an existing snapshot SQLite file in safe read-write mode for incremental ingestion.
+    pub fn open_read_write(path: &Path) -> CoreResult<Self> {
+        if !path.exists() {
+            return Err(CoreError::NotFound(format!(
+                "sqlite index not found at {}",
+                path.display()
+            )));
+        }
+        let manager = SqliteConnectionManager::file(path).with_init(|conn| {
+            conn.execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 PRAGMA busy_timeout = 10000;
+                 PRAGMA synchronous = NORMAL;",
+            )
+        });
+        let pool = Pool::builder().max_size(4).build(manager)?;
+        let _ = pool.get()?;
+        let meta_pool = pool.clone();
+        Ok(Self { pool, meta_pool })
+    }
+
     /// Finalize a freshly built snapshot index for immutable read-only serving.
     pub fn finalize(&self) -> CoreResult<()> {
         let conn = self.pool.get()?;
@@ -1123,6 +1144,90 @@ impl SqliteIndex {
             .query_map(rusqlite::params_from_iter(values.iter()), |r| r.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
         Ok(ids)
+    }
+
+    /// Look up an existing canonical `work_id` by its Wikidata QID (e.g. `"Q41567"`).
+    pub fn find_work_id_by_qid(&self, qid: &str) -> CoreResult<Option<String>> {
+        let conn = self.meta_pool.get()?;
+        let found = conn
+            .query_row(
+                "SELECT work_id FROM works WHERE wikidata_qid = ?1 LIMIT 1",
+                params![qid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found)
+    }
+
+    /// Look up all `(work_id, title)` candidates authored by a creator matching `surname`
+    /// (case-insensitive) for strict normalized-title WEMI alignment.
+    pub fn find_works_by_author_surname(&self, surname: &str) -> CoreResult<Vec<(String, String)>> {
+        let conn = self.meta_pool.get()?;
+        let pat = format!("%{surname}%");
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT w.work_id, w.title
+             FROM works w
+             JOIN work_agents wa ON wa.work_id = w.work_id AND wa.role = 'creator'
+             JOIN agents a ON a.agent_id = wa.agent_id
+             WHERE a.name LIKE ?1 OR a.sort_name LIKE ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![pat], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Recompute `best_manifestation_id` and `best_quality_rank` for a work after adding manifestations.
+    /// Prefers highest `quality_rank` (`gold_tei` = 50 > `dp_html5` = 35 > `plain_text` = 10), then
+    /// matching primary language, then largest word count.
+    pub fn refresh_work_best_manifestation(&self, work_id: &str) -> CoreResult<()> {
+        let conn = self.pool.get()?;
+        let best: Option<(String, i32)> = conn
+            .query_row(
+                "SELECT m.manifestation_id, m.quality_rank
+                 FROM manifestations m
+                 JOIN works w ON w.work_id = m.work_id
+                 WHERE m.work_id = ?1
+                 ORDER BY m.quality_rank DESC,
+                          CASE WHEN LOWER(m.language) = LOWER(COALESCE(w.primary_language, m.language)) THEN 0 ELSE 1 END ASC,
+                          m.word_count DESC,
+                          m.downloads DESC,
+                          m.manifestation_id ASC
+                 LIMIT 1",
+                params![work_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((mid, qrank)) = best {
+            conn.execute(
+                "UPDATE works SET best_manifestation_id = ?1, best_quality_rank = ?2 WHERE work_id = ?3",
+                params![mid, qrank, work_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Upsert an FTS5 row for a manifestation (deletes any prior FTS entry for the same manifestation_id).
+    pub fn upsert_fts_document(
+        &self,
+        manifestation_id: &str,
+        work_id: &str,
+        title: &str,
+        authors: &str,
+        subjects: &str,
+        body: &str,
+    ) -> CoreResult<()> {
+        let conn = self.pool.get()?;
+        conn.execute(
+            "DELETE FROM texts_fts WHERE rowid = (SELECT rowid FROM manifestations WHERE manifestation_id = ?1)",
+            params![manifestation_id],
+        )?;
+        conn.execute(
+            "INSERT INTO texts_fts (rowid, manifestation_id, work_id, title, authors, subjects, body)
+             VALUES ((SELECT rowid FROM manifestations WHERE manifestation_id = ?1), ?1, ?2, ?3, ?4, ?5, ?6)",
+            params![manifestation_id, work_id, title, authors, subjects, body],
+        )?;
+        Ok(())
     }
 
     /// Hydrate raw embedding nearest-neighbor scores with titles, authors, years, and QIDs.
