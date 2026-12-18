@@ -81,3 +81,23 @@ No need to rebuild the 86 GB Project Gutenberg snapshot from scratch! An increme
    - Ingest all CC-BY-4.0 Walt Whitman Archive TEI repos (`Leaves of Grass` editions, 1855 variorum, manuscripts, correspondence, notebooks) and ELTeC European novel collections (`ELTeC-eng`, `fra`, `deu`, `spa`, `ita`, etc.).
 4. **Milestone 4 — Wave 3 (`ota` / LLDS + `tcp` + Austen TEI + Wright American Fiction):**
    - Harvest open-licensed Oxford Text Archive TEI records from Bodleian CLARIN-UK (`llds.ling-phil.ox.ac.uk`) / verified GitHub mirrors (strict per-file license gate!), ingest ECCO-TCP / Evans-TCP (`CC0-1.0`), and incorporate any local Austen TEI editions you have.
+
+---
+
+## 5. Completed Waves 1–3 & Future TEI Directions
+
+### Live Book-Length TEI P5 Archives (Waves 1–3)
+- **DraCor (18 drama corpora)**, **COST ELTeC (31 European novel corpora)**, **Open Editions (8 editions)**, **CDRH Austen Said (6 novels)**, **Walt Whitman Archive (11 published primary editions)**, **ECCO-TCP (3,100 18th-c. English books)**, **Evans-TCP (4,978 early American imprints)**, **Wright American Fiction 1851–1875 (2,876 novels)**, **Victorian Women Writers Project (199 texts)**, **Indiana Authors and Their Books (394 texts)**, and **Perseus Digital Library + OpenGreekAndLatin `First1KGreek` (3,327 classical & early-modern texts)** — all aligned via our 4-tier `WorkAligner` (Wikidata QID → normalized/fuzzy author+title → 32-band MinHash LSH → unique-title fallback).
+
+### Future TEI Directions (Deferred for Now)
+1. **ELTE-DH Poetry Corpus (`ELTE-DH/poetry-corpus`, `CC-BY-4.0`, ~13,550 Hungarian poems) & other single-poem corpora:**
+   - Removed from the active snapshot for now because indexing 13.5k individual short poems (~2.9M words total) as top-level Works made single poems nearly 40% of the entire TEI work catalog and skewed work-level stats away from book-length editions.
+   - **Future path:** Either group individual poems by poet/collection into anthology-level Works (preserving individual `<div type="poem">` segments!), or introduce a dedicated `work_form = 'poem'` / poetry-collection tier once poetry-level modeling is designed.
+   - Related ELTE-DH Zenodo book-length corpora to consider next: *ELTE Novel Corpus* (`zenodo.22941831`) and *ELTE Drama Corpus* (`zenodo.20800457`).
+2. **Oxford Text Archive (OTA Core & Legacy TEI P5):**
+   - Oxford LLDS's OAI-PMH metadata endpoint (`https://llds.ling-phil.ox.ac.uk/llds/oai/request`) is open and already used to backfill ECCO-TCP and Evans-TCP metadata, while `/xmlui/bitstream/` downloads sit behind Anubis Proof-of-Work.
+   - **Future path:** Request an official bulk research tarball of OTA Core (`hdl_20.500.14106_4`) and Legacy (`hdl_20.500.14106_2`) TEI XML from `llds@ling-phil.ox.ac.uk` and ingest via `corpus-db ingest-tei`.
+3. **EEBO-TCP Phase I & II (`textcreationpartnership/Texts`, `CC0-1.0`, ~60,000 early modern English texts, 1473–1700):**
+   - Ready to ingest with `TCP.csv` bibliographic headers once additional Vultr Block Storage is attached (~25–35 GB additional blobs).
+4. **Deutsches Textarchiv (DTA) & TextGridRep (German TEI P5):**
+   - Rich historical German literary TEI P5 archives (`CC-BY` / `CC-BY-SA`) via CLARIN/GitHub.

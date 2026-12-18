@@ -4,7 +4,10 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use corpus_core::{Snapshot, WorksFilter};
+use corpus_core::{
+    Snapshot, SqliteIndex, WorksFilter, export_manifestations_parquet, export_works_parquet,
+    sha256_file,
+};
 use corpus_ingest::{
     BuildConfig, GutenbergAdapter, MirrorConfig, TeiIngestOptions, build_snapshot,
     ingest_tei_manifest_with_options, run_pg_mirror,
@@ -86,6 +89,16 @@ enum Cmd {
     Verify {
         #[arg(long)]
         snapshot_dir: PathBuf,
+    },
+
+    /// Re-export `works.parquet` and `manifestations.parquet` from a SQLite metadata/index DB
+    RefreshExports {
+        /// Path to `meta.sqlite` or `index.sqlite`
+        #[arg(long)]
+        db: PathBuf,
+        /// Directory where `works.parquet` and `manifestations.parquet` will be written
+        #[arg(long)]
+        out_dir: PathBuf,
     },
 
     /// Publish a verified local snapshot to a remote VPS and atomically swap `releases/current`
@@ -299,6 +312,25 @@ async fn main() -> Result<()> {
         Cmd::Verify { snapshot_dir } => {
             let manifest = Snapshot::verify(&snapshot_dir)?;
             println!("{}", serde_json::to_string_pretty(&manifest)?);
+        }
+
+        Cmd::RefreshExports { db, out_dir } => {
+            let sqlite = SqliteIndex::open_read_only(&db)?;
+            let works_path = out_dir.join("works.parquet");
+            let manifs_path = out_dir.join("manifestations.parquet");
+            let works_rows = export_works_parquet(&sqlite, &works_path)?;
+            let manifs_rows = export_manifestations_parquet(&sqlite, &manifs_path)?;
+            let works_sha = sha256_file(&works_path)?;
+            let manifs_sha = sha256_file(&manifs_path)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "works_rows": works_rows,
+                    "works_sha256": works_sha,
+                    "manifestations_rows": manifs_rows,
+                    "manifestations_sha256": manifs_sha,
+                }))?
+            );
         }
 
         Cmd::Publish {

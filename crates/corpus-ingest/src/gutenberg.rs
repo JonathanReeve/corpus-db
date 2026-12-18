@@ -32,7 +32,9 @@ const PGTERMS_DEATHDATE: &str = "http://www.gutenberg.org/2009/pgterms/deathdate
 const PGTERMS_DOWNLOADS: &str = "http://www.gutenberg.org/2009/pgterms/downloads";
 const PGTERMS_BOOKSHELF: &str = "http://www.gutenberg.org/2009/pgterms/bookshelf";
 const PGTERMS_WEBPAGE: &str = "http://www.gutenberg.org/2009/pgterms/webpage";
+const PGTERMS_MARC260: &str = "http://www.gutenberg.org/2009/pgterms/marc260";
 const PGTERMS_MARC520: &str = "http://www.gutenberg.org/2009/pgterms/marc520";
+const PGTERMS_MARC906: &str = "http://www.gutenberg.org/2009/pgterms/marc906";
 
 /// Project Gutenberg adapter supporting HTML5, legacy HTML, plain-text fallback,
 /// and RDF/XML metadata catalogs (`pg<id>.rdf`).
@@ -127,7 +129,9 @@ impl CorpusAdapter for GutenbergAdapter {
 
         let mut title: Option<String> = None;
         let mut description: Option<String> = None;
+        let mut marc260: Option<String> = None;
         let mut marc520: Option<String> = None;
+        let mut marc906: Option<String> = None;
         let mut wikipedia_url: Option<String> = None;
         let mut issued_date: Option<String> = None;
         let mut rights: Option<String> = None;
@@ -156,9 +160,19 @@ impl CorpusAdapter for GutenbergAdapter {
                         }
                     }
                 }
+                PGTERMS_MARC260 => {
+                    if marc260.is_none() {
+                        marc260 = term_literal(obj);
+                    }
+                }
                 PGTERMS_MARC520 => {
                     if marc520.is_none() {
                         marc520 = term_literal(obj);
+                    }
+                }
+                PGTERMS_MARC906 => {
+                    if marc906.is_none() {
+                        marc906 = term_literal(obj);
                     }
                 }
                 DCTERMS_ISSUED => {
@@ -249,6 +263,15 @@ impl CorpusAdapter for GutenbergAdapter {
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| format!("Untitled PG #{}", raw.record_id));
         let final_description = description.or(marc520);
+        let (birth_year, death_year) = primary_creator_lifespan(&agents);
+        let original_pub_year = marc906
+            .as_deref()
+            .and_then(|s| extract_validated_pg_pub_year(s, birth_year, death_year))
+            .or_else(|| {
+                marc260
+                    .as_deref()
+                    .and_then(|s| extract_validated_pg_pub_year(s, birth_year, death_year))
+            });
 
         Ok(SourceMetadata {
             source_id: self.source_id().to_string(),
@@ -265,7 +288,7 @@ impl CorpusAdapter for GutenbergAdapter {
             issued_date,
             downloads,
             license,
-            original_pub_year: None,
+            original_pub_year,
             wikidata_qid: None,
             openlibrary_key: None,
             wikipedia_url,
@@ -436,4 +459,52 @@ pub fn clean_marc_title(raw: &str) -> String {
     let s = semi_re.replace_all(&s, "; ");
     let s = generic_re.replace_all(&s, " ");
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn primary_creator_lifespan(agents: &[(Agent, String)]) -> (Option<i32>, Option<i32>) {
+    let mut birth = None;
+    let mut death = None;
+    for (agent, role) in agents {
+        if role == "creator" {
+            if birth.is_none() {
+                birth = agent.birth_year;
+            }
+            if death.is_none() {
+                death = agent.death_year;
+            }
+        }
+    }
+    (birth, death)
+}
+
+/// Extract the earliest valid 4-digit publication year from PG RDF `pgterms:marc906` or `pgterms:marc260`,
+/// constrained to the historical public-domain print window and the creator's lifespan.
+pub fn extract_validated_pg_pub_year(
+    raw: &str,
+    birth_year: Option<i32>,
+    death_year: Option<i32>,
+) -> Option<i32> {
+    static YEAR_RE: OnceLock<Regex> = OnceLock::new();
+    // Match 4-digit years even right after MARC subfield markers like `$c1927.` or `$cc1927.`
+    // while avoiding matches inside longer numbers (e.g. `27013650`).
+    let re = YEAR_RE
+        .get_or_init(|| Regex::new(r"(?:^|[^0-9])(1[4-9]\d{2})(?:[^0-9]|$)").expect("valid regex"));
+
+    let mut best: Option<i32> = None;
+    let mut start = 0usize;
+    while let Some(cap) = re.captures(&raw[start..]) {
+        if let Some(m) = cap.get(1) {
+            if let Ok(y) = m.as_str().parse::<i32>()
+                && (1450..=1945).contains(&y)
+                && birth_year.is_none_or(|b| y >= b + 12)
+                && death_year.is_none_or(|d| y <= d + 35)
+            {
+                best = Some(best.map_or(y, |cur| cur.min(y)));
+            }
+            start += m.end();
+        } else {
+            break;
+        }
+    }
+    best
 }

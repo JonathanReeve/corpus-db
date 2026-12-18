@@ -103,9 +103,15 @@ def clean_pg_title_for_search(title: str, author_surname: str) -> str:
     head = re.split(r"[:;]", t, maxsplit=1)[0].strip()
     if len(head) >= 5:
         t = head
-    # Strip " of <Author>" (e.g., "The Nicomachean ethics of Aristotle" -> "The Nicomachean ethics")
+    # Strip " by <Author>" or " of <Author>" (e.g., "The Pilgrim's Progress by John Bunyan",
+    # "The Nicomachean ethics of Aristotle")
     if author_surname and len(author_surname) >= 4:
-        t = re.sub(rf"\s+of\s+(?:the\s+)?{re.escape(author_surname)}\b.*$", "", t, flags=re.IGNORECASE)
+        t = re.sub(
+            rf"\s+(?:by|of)\s+(?:the\s+)?(?:[A-Za-zÀ-ÿ.]+\s+){{0,3}}{re.escape(author_surname)}\b.*$",
+            "",
+            t,
+            flags=re.IGNORECASE,
+        )
     t = re.sub(r"\s+", " ", t).strip(" ,.-—–")
     return t
 
@@ -337,7 +343,6 @@ def run_pass_b(con: sqlite3.Connection, out_path: Path, limit: int = 2000) -> in
         FROM works w
         WHERE w.wikidata_qid IS NULL
           AND w.primary_language = 'en'
-          AND NOT (w.work_id LIKE 'w:pg:78%' OR w.work_id LIKE 'w:pg:77%')
           AND LOWER(w.title) NOT LIKE '%dictionary%'
           AND LOWER(w.title) NOT LIKE '%encyclopaedia%'
           AND LOWER(w.title) NOT LIKE '%encyclopædia%'

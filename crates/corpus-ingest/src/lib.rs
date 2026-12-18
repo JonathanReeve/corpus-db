@@ -496,4 +496,67 @@ mod tests {
             "robinson crusoe"
         );
     }
+
+    #[test]
+    fn story_starting_with_by_stays_bodymatter_and_titlepage_becomes_frontmatter() {
+        let html = r#"<!doctype html><html><body>
+            <p>CHANGELING AND OTHER STORIES</p>
+            <p>BY DONN BYRNE</p>
+            <p>New York &amp; London THE CENTURY CO.</p>
+            <p>Copyright, 1923, by The Century Co.</p>
+            <p>DEDICATION</p>
+            <p>So you are going to bring out a book of your stories.</p>
+            <div class="chapter"><h2>CHANGELING</h2></div>
+            <p>To outward appearance the whole of the courtroom scene was drab, ordinary.</p>
+            <div class="chapter"><h2>THE BARNACLE GOOSE</h2></div>
+            <p>He might have been a hundred years away, he thought.</p>
+            <div class="chapter"><h2>BY ORDEAL OF JUSTICE</h2></div>
+            <p>In the autumn of that year the hills were dark with rain and mist.</p>
+        </body></html>"#;
+
+        let extracted = segment_pg_html(html, html.as_bytes().to_vec());
+        assert_eq!(extracted.segments.len(), 4);
+        assert_eq!(extracted.segments[0].division, SegmentDivision::Frontmatter);
+        assert!(extracted.segments[0].text.contains("Copyright, 1923"));
+        assert_eq!(extracted.segments[3].division, SegmentDivision::Bodymatter);
+        assert_eq!(
+            extracted.segments[3].title.as_deref(),
+            Some("BY ORDEAL OF JUSTICE")
+        );
+    }
+
+    #[test]
+    fn pg_rdf_marc_pub_year_validates_against_author_lifespan() {
+        use crate::gutenberg::extract_validated_pg_pub_year;
+
+        assert_eq!(
+            extract_validated_pg_pub_year(
+                "  $aLondon :$bHodder and Stoughton Limited, $c1927.",
+                Some(1862),
+                Some(1943)
+            ),
+            Some(1927)
+        );
+        assert_eq!(
+            extract_validated_pg_pub_year(
+                "  $aNew York :$bCentury, $cc1923.",
+                Some(1889),
+                Some(1928)
+            ),
+            Some(1923)
+        );
+        assert_eq!(
+            extract_validated_pg_pub_year("1923", Some(1863), Some(1947)),
+            Some(1923)
+        );
+        // Reject modern e-book / reprint dates outside the historical PD window or author lifespan
+        assert_eq!(
+            extract_validated_pg_pub_year("Catholic Software, 1999", Some(1500), Some(1560)),
+            None
+        );
+        assert_eq!(
+            extract_validated_pg_pub_year("1910", Some(1800), Some(1850)),
+            None
+        );
+    }
 }

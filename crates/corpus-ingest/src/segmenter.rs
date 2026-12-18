@@ -968,6 +968,35 @@ fn normalize_sections(raw: Vec<RawSection>) -> Vec<RawSection> {
         }
     }
 
+    // Pass 2b: Leading untitled title-page / copyright / dedication section before titled stories/chapters
+    // (common in short-story collections like *Changeling, and Other Stories* that lack "Chapter I").
+    if merged.len() >= 3
+        && merged[0].division == SegmentDivision::Bodymatter
+        && merged[0].title.is_none()
+        && merged[0].text.len() <= 6_000
+        && merged[1..]
+            .iter()
+            .filter(|s| s.division == SegmentDivision::Bodymatter && s.title.is_some())
+            .count()
+            >= 2
+    {
+        let head_lower = merged[0].text.to_ascii_lowercase();
+        let looks_like_titlepage = head_lower.contains("copyright")
+            || head_lower.contains("all rights reserved")
+            || head_lower.contains("first published")
+            || head_lower.contains("printed in ")
+            || head_lower.contains("published by ")
+            || head_lower.contains("dedication");
+        if looks_like_titlepage {
+            merged[0].division = SegmentDivision::Frontmatter;
+            merged[0].kind = if head_lower.contains("dedication") {
+                SegmentKind::Dedication
+            } else {
+                SegmentKind::Preface
+            };
+        }
+    }
+
     merged
 }
 
@@ -1020,7 +1049,6 @@ fn is_preface_heading(lower: &str) -> bool {
         || t.starts_with("editor's note")
         || t.starts_with("author's note")
         || t.starts_with("advertisement")
-        || t.starts_with("by ")
         || t == "note"
         || t == "notes to the reader"
 }

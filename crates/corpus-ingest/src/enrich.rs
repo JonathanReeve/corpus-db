@@ -197,8 +197,9 @@ impl WikidataEnricher {
         if !rec.work_qid.is_empty() {
             work.wikidata_qid = Some(rec.work_qid.clone());
         }
-        if work.original_pub_year.is_none() {
-            work.original_pub_year = rec.original_pub_year;
+        if let Some(wd_year) = rec.original_pub_year {
+            // Authoritative Wikidata P577/P571 takes precedence over PG MARC edition imprint years.
+            work.original_pub_year = Some(wd_year);
         }
         if work.viaf_id.is_none() {
             work.viaf_id = rec.viaf_id.clone();

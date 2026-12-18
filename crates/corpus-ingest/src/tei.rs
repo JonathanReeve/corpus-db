@@ -292,14 +292,24 @@ fn parse_tei_header(xml: &str) -> Result<TeiHeaderInfo> {
                             cur_term_buf.clear();
                         }
                         "date" if in_source_desc || in_standoff => {
-                            if let Some(when) =
-                                attr_val(e, "when").or_else(|| attr_val(e, "notBefore"))
+                            if let Some(when) = attr_val(e, "when")
+                                .or_else(|| attr_val(e, "notBefore"))
+                                .or_else(|| attr_val(e, "notAfter"))
                                 && let Some(y) = parse_year_opt(&when)
                             {
                                 candidate_years.push(y);
                             }
                             capturing_date = true;
                             cur_date_buf.clear();
+                        }
+                        "event" if in_source_desc => {
+                            if let Some(when) = attr_val(e, "when")
+                                .or_else(|| attr_val(e, "notBefore"))
+                                .or_else(|| attr_val(e, "notAfter"))
+                                && let Some(y) = parse_year_opt(&when)
+                            {
+                                candidate_years.push(y);
+                            }
                         }
                         _ => {}
                     }
@@ -334,9 +344,11 @@ fn parse_tei_header(xml: &str) -> Result<TeiHeaderInfo> {
                         && let Some(tgt) = attr_val(e, "target")
                     {
                         info.license_targets.push(tgt);
-                    } else if name == "date"
+                    } else if (name == "date" || name == "event")
                         && in_source_desc
-                        && let Some(when) = attr_val(e, "when").or_else(|| attr_val(e, "notBefore"))
+                        && let Some(when) = attr_val(e, "when")
+                            .or_else(|| attr_val(e, "notBefore"))
+                            .or_else(|| attr_val(e, "notAfter"))
                         && let Some(y) = parse_year_opt(&when)
                     {
                         candidate_years.push(y);

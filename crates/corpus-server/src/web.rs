@@ -256,6 +256,8 @@ pub struct WorkPageQuery {
 struct WorkTemplate {
     detail: WorkDetail,
     pub_year_display: Option<String>,
+    pub_year_label: &'static str,
+    pub_year_provenance: Option<PillView>,
     primary_manifestation_id: String,
     selected_manifestation: Option<Manifestation>,
     toc: Vec<SegmentSummary>,
@@ -878,8 +880,15 @@ pub async fn work_page(
 
     let mut subject_pills = Vec::new();
     let mut wikidata_statement_pills = Vec::new();
+    let mut pub_year_source_raw: Option<String> = None;
     for s in &detail.work.subjects {
-        if matches!(
+        if s.scheme == "pub_year_source" {
+            if pub_year_source_raw.is_none() {
+                pub_year_source_raw = Some(s.value.clone());
+            }
+        } else if s.scheme == "qid_source" {
+            continue;
+        } else if matches!(
             s.scheme.as_str(),
             "motif" | "character" | "main_subject" | "movement" | "time_period" | "form"
         ) {
@@ -889,9 +898,16 @@ pub async fn work_page(
         }
     }
 
+    let (pub_year_label, pub_year_provenance) = match pub_year_source_raw.as_deref() {
+        Some(raw) => format_pub_year_provenance(raw),
+        None => ("First published", None),
+    };
+
     render_template(WorkTemplate {
         detail,
         pub_year_display,
+        pub_year_label,
+        pub_year_provenance,
         primary_manifestation_id,
         selected_manifestation,
         toc,
@@ -902,6 +918,53 @@ pub async fn work_page(
         similar_works,
         embeddings_model,
     })
+}
+
+fn format_pub_year_provenance(raw: &str) -> (&'static str, Option<PillView>) {
+    let (src_kind, target) = raw.split_once('|').unwrap_or((raw, ""));
+    let is_edition_guess = src_kind.starts_with("frontmatter_")
+        || src_kind.starts_with("pg_rdf_marc")
+        || src_kind.starts_with("pg_header_");
+    let heading = if is_edition_guess {
+        "Edition date"
+    } else {
+        "First published"
+    };
+    let verified_fm = src_kind.contains("+frontmatter_verified");
+    let base_kind = src_kind.replace("+frontmatter_verified", "");
+    let friendly = match base_kind.as_str() {
+        "pg_rdf_marc906:high" => "PG RDF MARC 906 (edition date)",
+        "pg_rdf_marc260:high" => "PG RDF MARC 260 imprint (edition date)",
+        "pg_header_orig_pub:high" => "PG header original publication",
+        "frontmatter_first_pub:high" => "Frontmatter first-published notice",
+        "frontmatter_copyright:high" => "Frontmatter copyright notice (edition date)",
+        "frontmatter_published:high" => "Frontmatter publication notice",
+        "frontmatter_imprint:medium" => "Frontmatter title-page imprint (edition date)",
+        "wikipedia_author_bio" => "Wikipedia author bibliography",
+        "wikipedia_bibliography" => "Wikipedia bibliography",
+        "wikipedia_lead" => "Wikipedia article lead",
+        "pg_rdf_wikipedia_wd" => "Wikidata via PG Wikipedia link",
+        "openlibrary_author_verified" | "openlibrary_min_edition" => {
+            "Open Library (author-verified editions)"
+        }
+        "tei_header_event" => "TEI P5 header event",
+        "corpus_canonical_work" => "Canonical work match in Corpus-DB",
+        other if other.starts_with("wikidata_author_works") => "Wikidata author works (P50/P577)",
+        other if other.starts_with("wikipedia_infobox") => "Wikipedia infobox",
+        other if other.starts_with("corpus_reference") => "Corpus-internal literary history",
+        other => other,
+    };
+    let label = if verified_fm {
+        format!("{friendly} (verified in frontmatter)")
+    } else {
+        friendly.to_string()
+    };
+    let href = if target.starts_with("https://") || target.starts_with("http://") {
+        target.to_string()
+    } else {
+        String::new()
+    };
+    (heading, Some(PillView { label, href }))
 }
 
 pub async fn sparql_page() -> Result<Html<String>, ApiError> {

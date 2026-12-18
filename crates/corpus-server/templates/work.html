@@ -12,7 +12,7 @@
       <a href="{{ a.href }}"><strong>{{ a.name }}</strong></a> ({{ a.role }}){% if !loop.last %}; {% endif %}
     {% endfor %}
     {% match pub_year_display %}
-      {% when Some with (y) %} &middot; First published {{ y }}{% when None %}
+      {% when Some with (y) %} &middot; {{ pub_year_label }} {{ y }}{% when None %}
     {% endmatch %}
   </p>
   {% match detail.work.description %}
@@ -42,6 +42,20 @@
     <table>
       <tbody>
         <tr><th>JSON-LD <span class="info-tip" tabindex="0" data-tip="Linked Data JSON representation of this Work (send Accept: application/ld+json for Schema.org JSON-LD).">i</span></th><td><a href="/api/v1/works/{{ detail.work.work_id }}"><code>/api/v1/works/{{ detail.work.work_id }}</code></a></td></tr>
+        {% match pub_year_provenance %}
+          {% when Some with (prov) %}
+          <tr>
+            <th>Date Provenance <span class="info-tip" tabindex="0" data-tip="Source used to establish or estimate this work's publication year. Edition dates from frontmatter or PG MARC records serve as best-guess fallbacks when an authoritative first-publication date is unavailable.">i</span></th>
+            <td>
+              {% if !prov.href.is_empty() %}
+                <a class="badge badge-link" href="{{ prov.href }}" target="_blank" rel="noopener">{{ prov.label }}</a>
+              {% else %}
+                <span class="badge">{{ prov.label }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% when None %}
+        {% endmatch %}
         {% for wa in detail.work.agents %}
         <tr>
           <th>Author Metadata</th>

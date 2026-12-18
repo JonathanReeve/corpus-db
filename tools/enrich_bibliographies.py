@@ -51,6 +51,20 @@ def norm_title_main(s: str) -> str:
     return norm_title(head)
 
 
+def norm_title_no_author(s: str, author_name: str) -> str:
+    """Strip trailing 'by <Author>' / 'of <Author>' attributions before normalizing."""
+    sn = norm_author_name(author_name).split()
+    surname = sn[-1] if sn else ""
+    if surname and len(surname) >= 4:
+        s = re.sub(
+            rf"\s+(?:by|of)\s+(?:the\s+)?(?:[A-Za-zÀ-ÿ.]+\s+){{0,3}}{re.escape(surname)}\b.*$",
+            "",
+            s,
+            flags=re.IGNORECASE,
+        )
+    return norm_title_main(s)
+
+
 def norm_author_name(s: str) -> str:
     s = unicodedata.normalize("NFKD", s)
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
@@ -136,6 +150,7 @@ def run_wikidata_author_works(
                 "wikidata_qid": wq,
                 "norm": norm_title(title),
                 "norm_main": norm_title_main(title),
+                "norm_no_author": norm_title_no_author(title, aname),
             }
         )
 
@@ -173,8 +188,8 @@ SELECT ?author ?work ?label ?alt ?pub ?inc WHERE {{
   VALUES ?author {{ {values} }}
   ?work wdt:P50 ?author .
   FILTER NOT EXISTS {{ ?work wdt:P31 wd:Q3331189 }}
-  ?work rdfs:label ?label . FILTER(LANG(?label) = "en")
-  OPTIONAL {{ ?work skos:altLabel ?alt . FILTER(LANG(?alt) = "en") }}
+  ?work rdfs:label ?label . FILTER(LANG(?label) IN ("en", "fr", "de", "es", "it", "pt", "nl", "fi", "sv", "pl", "ru", "hu", "la", "el"))
+  OPTIONAL {{ ?work skos:altLabel ?alt . FILTER(LANG(?alt) IN ("en", "fr", "de", "es", "it", "pt", "nl", "fi")) }}
   OPTIONAL {{ ?work wdt:P577 ?pub }}
   OPTIONAL {{ ?work wdt:P571 ?inc }}
 }}
@@ -221,8 +236,14 @@ SELECT ?author ?work ?label ?alt ?pub ?inc WHERE {{
                             title_idx.setdefault(nt, []).append(witem)
 
                 for w in ainfo["works"]:
-                    cands = title_idx.get(w["norm"]) or (
-                        title_idx.get(w["norm_main"]) if len(w["norm_main"]) >= 5 else None
+                    cands = (
+                        title_idx.get(w["norm"])
+                        or (title_idx.get(w["norm_main"]) if len(w["norm_main"]) >= 5 else None)
+                        or (
+                            title_idx.get(w["norm_no_author"])
+                            if len(w["norm_no_author"]) >= 5
+                            else None
+                        )
                     )
                     if not cands:
                         continue
@@ -354,60 +375,156 @@ def author_from_bib_title(page_title: str) -> str | None:
     return None
 
 
-def parse_bibliography_wikitext(wikitext: str) -> list[tuple[str, int, str | None]]:
+def strip_wiki_markup_to_plain(text: str) -> str:
+    """Clean wiki markup, footnotes, external links, and formatting from a bibliography cell or item."""
+    s = re.sub(r"<ref[^>]*>.*?</ref>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    s = re.sub(r"<ref[^/]*/>", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"<!--.*?-->", "", s, flags=re.DOTALL)
+    # Strip footnote/note templates like {{refn|...}}, {{efn|...}}, {{sfn|...}}, {{r|...}}
+    s = re.sub(r"\{\{\s*(?:refn|efn|sfn|r|citation needed|cn|note|rp)\b[^{}]*\}\}", "", s, flags=re.IGNORECASE)
+    # Replace [[Target|Display]] -> Display, [[Target]] -> Target
+    s = re.sub(r"\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", s)
+    s = re.sub(r"\[\[([^\]]+)\]\]", r"\1", s)
+    # Replace external link [https://... Label] -> Label
+    s = re.sub(r"\[https?://\S+\s+([^\]]+)\]", r"\1", s)
+    s = re.sub(r"\[https?://\S+\]", "", s)
+    # Strip bold/italic quotes
+    s = s.replace("'''", "").replace("''", "")
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def parse_cite_book_entry(line: str, author_surname: str = "") -> tuple[str, int, str | None] | None:
+    """Extract (title, year, optional_wikilink) from a `{{cite book |title=... |date=...}}` template."""
+    m = re.search(r"\{\{\s*cite\s+book\b([^}]*)\}\}", line, flags=re.IGNORECASE | re.DOTALL)
+    if not m:
+        return None
+    body = m.group(1)
+    # Parse pipe-separated key=value fields
+    fields: dict[str, str] = {}
+    for part in body.split("|"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            fields[k.strip().lower()] = v.strip()
+    title_raw = fields.get("title") or fields.get("chapter")
+    date_raw = fields.get("orig-year") or fields.get("origyear") or fields.get("orig-date") or fields.get("date") or fields.get("year")
+    if not title_raw or not date_raw:
+        return None
+    # Guard against secondary biographical works by another author
+    if author_surname:
+        author_field = " ".join(
+            fields.get(k, "") for k in ("last", "last1", "author", "author1")
+        ).lower()
+        if author_field.strip() and author_surname.lower() not in norm_author_name(author_field):
+            return None
+    ym = re.search(r"\b(1[4-9]\d{2})\b", date_raw)
+    if not ym:
+        return None
+    yr = int(ym.group(1))
+    if yr > 1950:
+        return None
+    link_raw = fields.get("title-link") or fields.get("titlelink")
+    title = strip_wiki_markup_to_plain(title_raw).strip(" \"'.,;:")
+    if len(title) < 3:
+        return None
+    return (title, yr, link_raw.strip() if link_raw else None)
+
+
+def parse_bibliography_wikitext(
+    wikitext: str, author_surname: str = ""
+) -> list[tuple[str, int, str | None]]:
     """Extract (title, year, optional_wikilink_target) entries from Wikipedia bibliography
-    bullet lists AND multi-line wikitable rows (`|-` blocks)."""
+    wikitables (with header-aware & plain-text cell parsing), bullet lists (`*`),
+    numbered lists (`#`), and `{{cite book}}` catalogue entries."""
     entries: list[tuple[str, int, str | None]] = []
 
-    def extract_title(text: str) -> tuple[str, str | None] | None:
+    def extract_title(text: str, allow_plain: bool = False) -> tuple[str, str | None] | None:
+        # Unwrap external links like [https://archive.org/... ''The Young Fur Traders'']
+        unwrapped = re.sub(r"\[https?://\S+\s+([^\]]+)\]", r"\1", text)
         # Prefer italicized wikilink: ''[[Target|Display]]'' or ''[[Target]]''
-        m = re.search(r"''\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]''", text)
+        m = re.search(r"''\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]''", unwrapped)
         if m:
             return (m.group(2) or m.group(1)).strip(), m.group(1).strip()
         # Italicized plain title: ''The New Magdalen''
-        m = re.search(r"''([^'\[\]{}|]{3,120})''", text)
+        m = re.search(r"''([^'\[\]{}|]{3,140})''", unwrapped)
         if m:
             return m.group(1).strip(), None
         # Quoted wikilink: "[[Target|Display]]"
-        m = re.search(r"\"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\"", text)
+        m = re.search(r"\"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]\"", unwrapped)
         if m:
             return (m.group(2) or m.group(1)).strip(), m.group(1).strip()
         # Plain quoted title: "Title"
-        m = re.search(r"\"([^\"\[\]{}|]{3,120})\"", text)
+        m = re.search(r"\"([^\"\[\]{}|]{3,140})\"", unwrapped)
         if m:
             return m.group(1).strip(), None
-        # Bare wikilink in first table cell: [[Target|Display]]
-        m = re.search(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]", text)
+        # Bare wikilink: [[Target|Display]]
+        m = re.search(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]", unwrapped)
         if m:
             target = m.group(1).strip()
             if not target.lower().startswith(("file:", "image:", "category:")):
                 return (m.group(2) or m.group(1)).strip(), target
+        if allow_plain:
+            plain = strip_wiki_markup_to_plain(unwrapped)
+            # Strip trailing volume annotations (", Volumes I, II and III", "(3 vols)")
+            plain = re.sub(r",?\s*(?:volumes?|vols?\.?)\s+[0-9ivxlcdm,\s&and]+$", "", plain, flags=re.IGNORECASE)
+            plain = plain.strip(" *#•–—-:;,.")
+            # Must look like a title (not a bare number, year, or yes/no marker)
+            if len(plain) >= 3 and len(plain) <= 160 and not re.fullmatch(r"[\d\s\-–?.,]+|yes|no|n/a", plain, re.I):
+                return plain, None
         return None
 
-    # 1. Parse multi-line wikitable rows split by `|-`
+    # 1. Parse multi-line wikitable rows split by `|-` (with header-column detection!)
     for table in re.findall(r"\{\|.*?\|\}", wikitext, flags=re.DOTALL):
-        for row_block in re.split(r"\n\|-[^\n]*", table)[1:]:
-            # Collect table cells (split on `\n|` or `||`)
+        blocks = re.split(r"\n\|-[^\n]*", table)
+        # Detect header columns from block[0] (and block[1] if headers follow first `|-`)
+        title_col: int | None = None
+        year_col: int | None = None
+        for hdr_block in blocks[:2]:
+            hdr_cells: list[str] = []
+            for raw_line in hdr_block.splitlines():
+                ls = raw_line.strip()
+                if ls.startswith("!"):
+                    ls = ls[1:]
+                    for part in ls.split("!!"):
+                        if "|" in part and "[[" not in part.split("|", 1)[0]:
+                            part = part.split("|", 1)[1]
+                        hdr_cells.append(strip_wiki_markup_to_plain(part).lower())
+            if hdr_cells:
+                for idx, h in enumerate(hdr_cells):
+                    if title_col is None and any(k in h for k in ("title", "work", "book", "novel", "story", "play", "name")):
+                        title_col = idx
+                    elif year_col is None and any(k in h for k in ("year", "date", "published", "publication", "first pub")):
+                        year_col = idx
+                if title_col is not None or year_col is not None:
+                    break
+
+        for row_block in blocks[1:]:
             cells: list[str] = []
             for raw_line in row_block.splitlines():
                 ls = raw_line.strip()
-                if not ls or ls.startswith("!") or ls.startswith("|}"):
+                if not ls or ls.startswith("!") or ls.startswith("|}") or ls.startswith("|+"):
                     continue
                 if ls.startswith("|"):
                     ls = ls[1:]
                 for part in ls.split("||"):
-                    # Strip leading cell attributes like `style="..." | `
-                    if "|" in part and "[[" not in part.split("|", 1)[0]:
+                    # Strip leading cell attributes like `style="..." | ` or `align="left" | `
+                    if "|" in part and "[[" not in part.split("|", 1)[0] and "{{" not in part.split("|", 1)[0]:
                         part = part.split("|", 1)[1]
                     cells.append(part.strip())
             if len(cells) < 2:
                 continue
-            # Look for a year in any of the first 4 cells, and a title in another of the first 3 cells
+
+            # Extract year (prefer detected year_col, else search first 5 cells)
             year: int | None = None
             year_idx = -1
-            for idx, c in enumerate(cells[:4]):
-                # Strip <ref>...</ref> so citation years don't override publication year
-                clean_c = re.sub(r"<ref[^>]*>.*?</ref>", "", c, flags=re.DOTALL)
+            year_search_order = (
+                [year_col] + [idx for idx in range(min(5, len(cells))) if idx != year_col]
+                if year_col is not None and year_col < len(cells)
+                else list(range(min(5, len(cells))))
+            )
+            for idx in year_search_order:
+                clean_c = strip_wiki_markup_to_plain(cells[idx])
                 ym = re.search(r"\b(1[4-9]\d{2})\b", clean_c)
                 if ym and int(ym.group(1)) <= 1950:
                     year = int(ym.group(1))
@@ -415,22 +532,38 @@ def parse_bibliography_wikitext(wikitext: str) -> list[tuple[str, int, str | Non
                     break
             if year is None:
                 continue
-            for idx, c in enumerate(cells[:3]):
+
+            # Extract title (prefer detected title_col with plain-text fallback!)
+            if title_col is not None and title_col < len(cells) and title_col != year_idx:
+                t = extract_title(cells[title_col], allow_plain=True)
+                if t:
+                    entries.append((t[0], year, t[1]))
+                    continue
+
+            for idx, c in enumerate(cells[:4]):
                 if idx == year_idx:
                     continue
                 clean_c = re.sub(r"<ref[^>]*>.*?</ref>", "", c, flags=re.DOTALL)
-                t = extract_title(clean_c)
+                t = extract_title(clean_c, allow_plain=False)
                 if t:
                     entries.append((t[0], year, t[1]))
                     break
 
-    # 2. Parse bullet lists (`* ...` / `** ...`)
+    # 2. Parse bullet lists (`* ...`), numbered lists (`# ...`), and indented `{{cite book}}` items
     for line in wikitext.splitlines():
         s = line.strip()
-        if not s.startswith("*"):
+        if not s:
+            continue
+        if "{{cite book" in s.lower():
+            cb = parse_cite_book_entry(s, author_surname=author_surname)
+            if cb:
+                entries.append(cb)
+                continue
+        if not s.startswith(("*", "#")):
             continue
         clean_s = re.sub(r"<ref[^>]*>.*?</ref>", "", s, flags=re.DOTALL)
-        # Strip <br> notes after the main bullet item so note years don't pollute
+        clean_s = re.sub(r"\{\{\s*(?:refn|efn|sfn|r)\b[^{}]*\}\}", "", clean_s, flags=re.IGNORECASE)
+        # Strip <br> notes after the main list item so note years don't pollute
         head = re.split(r"<br\s*/?>", clean_s, maxsplit=1, flags=re.IGNORECASE)[0]
         ym = re.search(r"\b(1[4-9]\d{2})\b", head)
         if not ym:
@@ -438,9 +571,19 @@ def parse_bibliography_wikitext(wikitext: str) -> list[tuple[str, int, str | Non
         year = int(ym.group(1))
         if year > 1950:
             continue
-        t = extract_title(head)
+        t = extract_title(head, allow_plain=False)
         if t:
             entries.append((t[0], year, t[1]))
+            continue
+        # Plain-text list item fallback (e.g. Kingston: "* The Circassian Chief: A Romance of Russia. 3 vol. London: Bentley, 1843.")
+        body_plain = strip_wiki_markup_to_plain(head.lstrip("*#: "))
+        # Strip leading year if year-first ("1851: Peter the Whaler")
+        body_plain = re.sub(r"^1[4-9]\d{2}\s*[:–—-]\s*", "", body_plain)
+        # Take title up to first bibliographic delimiter (". ", " (", ", 18", " — ", " – ")
+        m_plain = re.split(r"\.\s+(?=\d|London|New York|Boston|Edinburgh|Paris|Published|First|In\b)|\s*\(|\s*,\s*1[4-9]\d{2}\b|\s+[–—-]\s+", body_plain, maxsplit=1)
+        cand_title = m_plain[0].strip(" .,:;\"'")
+        if 3 <= len(cand_title) <= 140 and not re.search(r"\b(?:isbn|oclc|pp\.|edited by|biography of)\b", cand_title, re.I):
+            entries.append((cand_title, year, None))
 
     return entries
 
@@ -512,6 +655,7 @@ def run_wikipedia_bibliographies(con: sqlite3.Connection, out_path: Path) -> int
                 "wikidata_qid": wq,
                 "norm": norm_title(title),
                 "norm_main": norm_title_main(title),
+                "norm_no_author": norm_title_no_author(title, aname),
             }
         )
 
@@ -619,23 +763,34 @@ def run_wikipedia_bibliographies(con: sqlite3.Connection, out_path: Path) -> int
 
 
 def extract_bibliography_sections(wikitext: str) -> str:
-    """Extract only `== Works ==` / `== Bibliography ==` / `== Novels ==` / `== Selected works ==`
-    sections from an author's main Wikipedia biography article so biographical dates don't pollute."""
+    """Extract only `== Works ==` / `== Bibliography ==` / `== List of titles ==` / `== Catalogue ==`
+    sections from an author's main Wikipedia biography article, ignoring secondary `=== Bibliography ===`
+    subsections nested under `== References ==` or `== Further reading ==`."""
     lines = wikitext.splitlines()
     out: list[str] = []
     in_bib = False
     bib_level = 2
+    in_skip = False
+    skip_level = 2
     keep_kw = (
         "bibliograph",
         "works",
         "novels",
         "publications",
         "short stories",
+        "stories",
         "poems",
+        "poetry",
         "plays",
         "writings",
         "fiction",
+        "nonfiction",
+        "non-fiction",
         "books",
+        "list of titles",
+        "titles",
+        "catalogue",
+        "catalog",
     )
     skip_kw = (
         "references",
@@ -643,6 +798,7 @@ def extract_bibliography_sections(wikitext: str) -> str:
         "see also",
         "further reading",
         "notes",
+        "sources",
         "adaptations",
         "filmography",
         "biography",
@@ -654,6 +810,8 @@ def extract_bibliography_sections(wikitext: str) -> str:
         "criticism",
         "style",
         "themes",
+        "about ",
+        "secondary ",
     )
 
     for line in lines:
@@ -661,8 +819,14 @@ def extract_bibliography_sections(wikitext: str) -> str:
         if m:
             lvl = len(m.group(1))
             heading = m.group(2).strip().lower()
+            if in_skip and lvl <= skip_level:
+                in_skip = False
+            if in_skip:
+                continue
             if any(k in heading for k in skip_kw):
                 in_bib = False
+                in_skip = True
+                skip_level = lvl
             elif any(k in heading for k in keep_kw):
                 in_bib = True
                 bib_level = lvl
@@ -672,6 +836,24 @@ def extract_bibliography_sections(wikitext: str) -> str:
         elif in_bib:
             out.append(line)
     return "\n".join(out)
+
+
+def extract_bib_subpage_links(bib_wikitext: str) -> list[str]:
+    """Detect pointers to dedicated bibliography sub-pages inside a Works/Bibliography section
+    (e.g. `{{Main|Works by Harry Collingwood}}` or `Please see [[Works by Harry Collingwood]]`)."""
+    links: list[str] = []
+    for m in re.finditer(r"\{\{\s*(?:main|see\s+also|further)\s*\|([^}]+)\}\}", bib_wikitext, flags=re.IGNORECASE):
+        for part in m.group(1).split("|"):
+            p = part.strip()
+            if p and "=" not in p and any(k in p.lower() for k in ("bibliograph", "works by", "works of", "list of", "novels", "books")):
+                links.append(p)
+    for m in re.finditer(r"\[\[([^\]|#]+)(?:\|[^\]]+)?\]\]", bib_wikitext):
+        target = m.group(1).strip()
+        tl = target.lower()
+        if any(k in tl for k in ("bibliography", "works by ", "works of ", "list of works", "list of books", "list of novels", "list of short stories")):
+            if not tl.startswith(("category:", "file:", "image:")):
+                links.append(target)
+    return sorted(set(links))
 
 
 def resolve_author_qids_to_enwiki(qids: list[str]) -> dict[str, str]:
@@ -733,6 +915,7 @@ def run_wikipedia_author_bios(
                 "wikidata_qid": wq,
                 "norm": norm_title(title),
                 "norm_main": norm_title_main(title),
+                "norm_no_author": norm_title_no_author(title, aname),
             }
         )
 
@@ -741,7 +924,7 @@ def run_wikipedia_author_bios(
         top_aqs = top_aqs[:max_authors]
 
     print(
-        f"[Pass 3: Wikipedia Author Bio Works Sections] Resolving enwiki articles for top {len(top_aqs):,d} authors...",
+        f"[Pass 3: Wikipedia Author Bio Works Sections] Resolving enwiki articles for {len(top_aqs):,d} authors...",
         flush=True,
     )
     aq_to_title = resolve_author_qids_to_enwiki(top_aqs)
@@ -751,12 +934,55 @@ def run_wikipedia_author_bios(
     titles = list(title_to_aq.keys())
     raw_matches: list[dict[str, Any]] = []
     wikilinks_to_resolve: list[str] = []
+    # Subpages discovered inside author Works/Bibliography sections (e.g., `Works by Harry Collingwood`)
+    subpages_to_fetch: dict[str, str] = {}
 
-    for i in range(0, len(titles), 25):
-        batch = titles[i : i + 25]
+    def match_entries_for_author(
+        aq: str, entries: list[tuple[str, int, str | None]], page_url: str, pass_name: str
+    ) -> None:
+        ainfo = by_aq[aq]
+        by_norm: dict[str, tuple[int, str | None, str]] = {}
+        for disp, yr, link in entries:
+            if not valid_year_for_author(yr, ainfo["birth"], ainfo["death"]):
+                continue
+            for key in (norm_title(disp), norm_title_main(disp)):
+                if len(key) < 3:
+                    continue
+                if key not in by_norm or yr < by_norm[key][0]:
+                    by_norm[key] = (yr, link, disp)
+
+        for w in ainfo["works"]:
+            hit = (
+                by_norm.get(w["norm"])
+                or (by_norm.get(w["norm_main"]) if len(w["norm_main"]) >= 5 else None)
+                or (by_norm.get(w["norm_no_author"]) if len(w["norm_no_author"]) >= 5 else None)
+            )
+            if not hit:
+                continue
+            yr, link, disp = hit
+            if w["pub_year"] is None or (w["wikidata_qid"] is None and link):
+                if link:
+                    wikilinks_to_resolve.append(link)
+                raw_matches.append(
+                    {
+                        "pass": pass_name,
+                        "work_id": w["work_id"],
+                        "author_qid": aq,
+                        "author_name": ainfo["name"],
+                        "matched_title": disp,
+                        "wikilink": link,
+                        "pub_year": yr,
+                        "source_type": pass_name,
+                        "source_url": page_url,
+                    }
+                )
+
+    for i in range(0, len(titles), 50):
+        batch = titles[i : i + 50]
         params = {
             "action": "query",
             "titles": "|".join(batch),
+            "redirects": "1",
             "prop": "revisions",
             "rvprop": "content",
             "rvslots": "main",
@@ -769,9 +995,19 @@ def run_wikipedia_author_bios(
         except Exception:
             continue
 
-        for p in data.get("query", {}).get("pages", []):
+        q = data.get("query", {})
+        norm_map = {x["from"]: x["to"] for x in q.get("normalized", [])}
+        redir_map = {x["from"]: x["to"] for x in q.get("redirects", [])}
+        # Map resolved title back to author QID
+        resolved_to_aq: dict[str, str] = {}
+        for orig in batch:
+            cur = norm_map.get(orig, orig)
+            cur = redir_map.get(cur, cur)
+            resolved_to_aq[cur] = title_to_aq[orig]
+
+        for p in q.get("pages", []):
             ptitle = p.get("title", "")
-            aq = title_to_aq.get(ptitle)
+            aq = resolved_to_aq.get(ptitle) or title_to_aq.get(ptitle)
             if not aq:
                 continue
             revs = p.get("revisions", [])
@@ -781,46 +1017,68 @@ def run_wikipedia_author_bios(
             bib_wt = extract_bibliography_sections(wt)
             if not bib_wt.strip():
                 continue
-            entries = parse_bibliography_wikitext(bib_wt)
+            for sp in extract_bib_subpage_links(bib_wt):
+                subpages_to_fetch.setdefault(sp, aq)
+            sn = norm_author_name(by_aq[aq]["name"]).split()
+            surname = sn[-1] if sn else ""
+            entries = parse_bibliography_wikitext(bib_wt, author_surname=surname)
             if not entries:
                 continue
-
-            ainfo = by_aq[aq]
-            by_norm: dict[str, tuple[int, str | None, str]] = {}
-            for disp, yr, link in entries:
-                if not valid_year_for_author(yr, ainfo["birth"], ainfo["death"]):
-                    continue
-                nt = norm_title(disp)
-                if len(nt) < 3:
-                    continue
-                if nt not in by_norm or yr < by_norm[nt][0]:
-                    by_norm[nt] = (yr, link, disp)
-
             page_url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(ptitle.replace(" ", "_"))
-            for w in ainfo["works"]:
-                hit = by_norm.get(w["norm"]) or (
-                    by_norm.get(w["norm_main"]) if len(w["norm_main"]) >= 5 else None
-                )
-                if not hit:
+            match_entries_for_author(aq, entries, page_url, "wikipedia_author_bio")
+        if (i // 50) % 20 == 0 or i + 50 >= len(titles):
+            print(
+                f"  bio pages {min(i + 50, len(titles)):,d}/{len(titles):,d} | matches={len(raw_matches):,d} | subpages={len(subpages_to_fetch):,d}",
+                flush=True,
+            )
+        time.sleep(0.12)
+
+    # Fetch and parse any discovered dedicated bibliography subpages (e.g., Works by Harry Collingwood)
+    if subpages_to_fetch:
+        sp_titles = list(subpages_to_fetch.keys())
+        print(f"  Fetching {len(sp_titles):,d} linked author bibliography subpages...", flush=True)
+        for i in range(0, len(sp_titles), 50):
+            batch = sp_titles[i : i + 50]
+            params = {
+                "action": "query",
+                "titles": "|".join(batch),
+                "redirects": "1",
+                "prop": "revisions",
+                "rvprop": "content",
+                "rvslots": "main",
+                "format": "json",
+                "formatversion": "2",
+            }
+            url = WIKIPEDIA_API + "?" + urllib.parse.urlencode(params)
+            try:
+                data = http_get_json(url)
+            except Exception:
+                continue
+            q = data.get("query", {})
+            norm_map = {x["from"]: x["to"] for x in q.get("normalized", [])}
+            redir_map = {x["from"]: x["to"] for x in q.get("redirects", [])}
+            resolved_to_aq: dict[str, str] = {}
+            for orig in batch:
+                cur = norm_map.get(orig, orig)
+                cur = redir_map.get(cur, cur)
+                resolved_to_aq[cur] = subpages_to_fetch[orig]
+            for p in q.get("pages", []):
+                ptitle = p.get("title", "")
+                aq = resolved_to_aq.get(ptitle) or subpages_to_fetch.get(ptitle)
+                if not aq:
                     continue
-                yr, link, disp = hit
-                if w["pub_year"] is None or (w["wikidata_qid"] is None and link):
-                    if link:
-                        wikilinks_to_resolve.append(link)
-                    raw_matches.append(
-                        {
-                            "pass": "wikipedia_author_bio",
-                            "work_id": w["work_id"],
-                            "author_qid": aq,
-                            "author_name": ainfo["name"],
-                            "matched_title": disp,
-                            "wikilink": link,
-                            "pub_year": yr,
-                            "source_type": "wikipedia_author_bio",
-                            "source_url": page_url,
-                        }
-                    )
-        time.sleep(0.15)
+                revs = p.get("revisions", [])
+                if not revs:
+                    continue
+                wt = revs[0].get("slots", {}).get("main", {}).get("content", "")
+                sn = norm_author_name(by_aq[aq]["name"]).split()
+                surname = sn[-1] if sn else ""
+                entries = parse_bibliography_wikitext(wt, author_surname=surname)
+                if not entries:
+                    continue
+                page_url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(ptitle.replace(" ", "_"))
+                match_entries_for_author(aq, entries, page_url, "wikipedia_bibliography")
+            time.sleep(0.12)
 
     print(
         f"  Parsed {len(raw_matches):,d} bio-section matches; resolving {len(set(wikilinks_to_resolve)):,d} links to QIDs...",
@@ -841,8 +1099,25 @@ def run_wikipedia_author_bios(
     return len(raw_matches)
 
 
-def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
-    """Apply logged enrichments cleanly to meta.sqlite & index.sqlite with provenance tags."""
+def apply_enrichment(
+    ndjson_path: Path,
+    db_paths: list[Path],
+    frontmatter_ndjson: Path | None = None,
+) -> None:
+    """Apply logged enrichments cleanly to meta.sqlite & index.sqlite with provenance tags.
+    If `frontmatter_ndjson` is provided, cross-verifies authoritative Wikidata/Wikipedia dates
+    against extracted frontmatter/PG-RDF dates and upgrades edition-level best-guess dates."""
+    fm_years: dict[str, int] = {}
+    if frontmatter_ndjson and frontmatter_ndjson.exists():
+        with open(frontmatter_ndjson, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    if r.get("work_id") and r.get("pub_year") is not None:
+                        fm_years[r["work_id"]] = int(r["pub_year"])
+                except Exception:
+                    pass
+
     # Aggregate best enrichment per work_id (prefer Wikidata author->works for QID, earliest valid year)
     best_by_wid: dict[str, dict[str, Any]] = {}
     with open(ndjson_path, encoding="utf-8") as f:
@@ -881,13 +1156,19 @@ def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
                     cur["pub_year"] = int(rec["pub_year"])
                     cur["pub_year_source"] = f"{rec['source_type']}|{rec['source_url']}"
 
-    print(f"Loaded {len(best_by_wid):,d} distinct work enrichments from {ndjson_path}", flush=True)
+    print(
+        f"Loaded {len(best_by_wid):,d} distinct work enrichments from {ndjson_path} "
+        f"(frontmatter cross-check index: {len(fm_years):,d})",
+        flush=True,
+    )
 
     for db_path in db_paths:
         con = sqlite3.connect(str(db_path))
         con.execute("PRAGMA foreign_keys = OFF;")
         qids_added = 0
         years_added = 0
+        years_upgraded = 0
+        fm_verified = 0
         provenance_added = 0
 
         existing_wids = {r[0] for r in con.execute("SELECT work_id FROM works").fetchall()}
@@ -895,6 +1176,23 @@ def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
             r[0]: r[1]
             for r in con.execute(
                 "SELECT wikidata_qid, work_id FROM works WHERE wikidata_qid IS NOT NULL"
+            ).fetchall()
+        }
+        agent_qids = {
+            r[0]
+            for r in con.execute(
+                "SELECT wikidata_qid FROM agents WHERE wikidata_qid IS NOT NULL"
+            ).fetchall()
+        }
+        # Track works whose current date came ONLY from an edition-level frontmatter/PG-RDF fallback
+        edition_only_wids = {
+            r[0]
+            for r in con.execute(
+                """
+                SELECT work_id FROM work_subjects
+                WHERE scheme = 'pub_year_source'
+                  AND (value LIKE 'frontmatter_%' OR value LIKE 'pg_rdf_%' OR value LIKE 'pg_header_%')
+                """
             ).fetchall()
         }
 
@@ -910,23 +1208,41 @@ def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
                     continue
                 cur_yr, cur_qid = row
 
-                # Fill missing pub_year + record provenance
-                if cur_yr is None and info["pub_year"] is not None:
+                # Fill missing pub_year OR upgrade edition-level fallback date with authoritative date
+                if info["pub_year"] is not None and (cur_yr is None or wid in edition_only_wids):
+                    new_yr = info["pub_year"]
+                    src_val = info["pub_year_source"] or "bibliography"
+                    fm_yr = fm_years.get(wid)
+                    if fm_yr is not None and abs(fm_yr - new_yr) <= 1:
+                        src_type, sep, src_url = src_val.partition("|")
+                        src_val = f"{src_type}+frontmatter_verified{sep}{src_url}"
+                        fm_verified += 1
                     con.execute(
                         "UPDATE works SET original_pub_year = ? WHERE work_id = ?",
-                        (info["pub_year"], wid),
+                        (new_yr, wid),
                     )
-                    years_added += 1
-                    if info["pub_year_source"]:
+                    if cur_yr is None:
+                        years_added += 1
+                    else:
+                        years_upgraded += 1
                         con.execute(
-                            "INSERT OR IGNORE INTO work_subjects (work_id, scheme, value) VALUES (?, 'pub_year_source', ?)",
-                            (wid, info["pub_year_source"]),
+                            "DELETE FROM work_subjects WHERE work_id = ? AND scheme = 'pub_year_source'",
+                            (wid,),
                         )
-                        provenance_added += 1
+                    con.execute(
+                        "INSERT OR IGNORE INTO work_subjects (work_id, scheme, value) VALUES (?, 'pub_year_source', ?)",
+                        (wid, src_val),
+                    )
+                    provenance_added += 1
 
-                # Fill missing wikidata_qid (only if no other work already claims that QID)
+                # Fill missing wikidata_qid (only if unclaimed and not an author QID)
                 new_qid = info["qid"]
-                if cur_qid is None and new_qid and new_qid not in existing_qids:
+                if (
+                    cur_qid is None
+                    and new_qid
+                    and new_qid not in existing_qids
+                    and new_qid not in agent_qids
+                ):
                     con.execute(
                         "UPDATE works SET wikidata_qid = ? WHERE work_id = ?",
                         (new_qid, wid),
@@ -941,7 +1257,8 @@ def apply_enrichment(ndjson_path: Path, db_paths: list[Path]) -> None:
 
         con.close()
         print(
-            f"Applied to {db_path}: +{qids_added:,d} Wikidata QIDs, +{years_added:,d} pub years, +{provenance_added:,d} provenance records",
+            f"Applied to {db_path}: +{qids_added:,d} Wikidata QIDs, +{years_added:,d} new pub years, "
+            f"~{years_upgraded:,d} edition dates upgraded ({fm_verified:,d} frontmatter-verified), +{provenance_added:,d} provenance records",
             flush=True,
         )
 
@@ -951,10 +1268,11 @@ def main() -> None:
     ap.add_argument("--meta-db", type=Path, default=Path("corpora/releases/2026-12-12-pg-v3/meta.sqlite"))
     ap.add_argument("--index-db", type=Path, default=Path("corpora/releases/2026-12-12-pg-v3/index.sqlite"))
     ap.add_argument("--out", type=Path, default=Path("corpora/enrichment/bibliography-enrichment-v3.ndjson"))
+    ap.add_argument("--frontmatter-ndjson", type=Path, default=Path("corpora/enrichment/frontmatter-dates-v4.ndjson"))
     ap.add_argument("--max-authors", type=int, default=2500, help="Top N Wikidata authors by downloads (0 = all)")
     ap.add_argument("--skip-wikidata", action="store_true")
     ap.add_argument("--skip-wikipedia", action="store_true")
-    ap.add_argument("--author-bios", type=int, default=0, help="Run Pass 3 on top N author Wikipedia bio pages")
+    ap.add_argument("--author-bios", type=int, default=0, help="Run Pass 3 on top N author Wikipedia bio pages (-1 = all)")
     ap.add_argument("--apply", action="store_true", help="Apply NDJSON enrichment to meta.sqlite & index.sqlite")
     args = ap.parse_args()
 
@@ -963,15 +1281,15 @@ def main() -> None:
         run_wikidata_author_works(con, args.out, max_authors=args.max_authors)
     if not args.skip_wikipedia:
         run_wikipedia_bibliographies(con, args.out)
-    if args.author_bios > 0:
-        run_wikipedia_author_bios(con, args.out, max_authors=args.author_bios)
+    if args.author_bios != 0:
+        run_wikipedia_author_bios(con, args.out, max_authors=0 if args.author_bios < 0 else args.author_bios)
     con.close()
 
     if args.apply:
         dbs = [args.meta_db]
         if args.index_db.exists():
             dbs.append(args.index_db)
-        apply_enrichment(args.out, dbs)
+        apply_enrichment(args.out, dbs, frontmatter_ndjson=args.frontmatter_ndjson)
 
 
 if __name__ == "__main__":
