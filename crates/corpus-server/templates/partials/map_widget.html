@@ -208,6 +208,12 @@
       ctx.beginPath();
       ctx.arc(sx, sy, radius, 0, Math.PI * 2);
       ctx.fill();
+      if (!q && points.length <= 65) {
+        ctx.globalAlpha = 0.82;
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillStyle = isDark() ? '#cbd5e1' : '#334155';
+        ctx.fillText(p.title.slice(0, 32), sx + radius + 4, sy + 3.5);
+      }
     }
 
     ctx.globalAlpha = 1.0;

@@ -405,11 +405,12 @@ def main() -> None:
                     upgraded += 1
 
             # 4. Tag genre='novel' on END/ATCL matched works (including already-dated ECCO/Evans/PG)
-            #    and on curated pre-1850 novel corpora (chawton-house, wikisource)
+            #    and on curated novel-only corpora (chawton-house); Wikisource multi-genre works carry
+            #    their exact genre (novel/novella/drama/poetry/short-story-collection) from their TEI manifest.
             curated_novel_wids = {
                 r[0]
                 for r in con.execute(
-                    "SELECT DISTINCT work_id FROM manifestations WHERE source_id IN ('chawton-house', 'wikisource')"
+                    "SELECT DISTINCT work_id FROM manifestations WHERE source_id = 'chawton-house'"
                 ).fetchall()
             }
             genre_added = 0

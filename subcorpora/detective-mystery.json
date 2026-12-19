@@ -4,7 +4,7 @@
   "subtitle": "Classic detective, mystery, and crime fiction from Poe, Wilkie Collins, Arthur Conan Doyle, G. K. Chesterton, Agatha Christie, and R. Austin Freeman.",
   "provenance": "Dynamically assembled from canonical Works (excluding partial volumes) matching detective fiction, mystery fiction, or crime fiction subjects across LCSH, Wikidata genre, and Project Gutenberg bookshelves.",
   "kind": "filter",
-  "map_slug": "all-works",
+  "map_slug": "detective-mystery",
   "browse_query": "lcsh=Detective",
   "filter": {
     "exclude_partial_volumes": true,

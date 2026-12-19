@@ -5,7 +5,7 @@
   "provenance": "Curated canonical list of 44 individual William Shakespeare works (38 plays + Sonnets + Venus and Adonis, The Rape of Lucrece, A Lover's Complaint, The Passionate Pilgrim, The Phoenix and the Turtle). Every work resolves to its canonical Wikidata QID with verified 1592–1623 Quarto/First Folio publication dates; omnibus Complete Works and multi-volume Cambridge editions are excluded to prevent double-counting.",
   "kind": "curated",
   "preferred_language": "en",
-  "map_slug": "all-works",
+  "map_slug": "shakespeare",
   "browse_query": "author=Shakespeare",
   "work_ids": [
     "wd:Q272169", "wd:Q1066765", "wd:Q1236216", "wd:Q1398793", "wd:Q1241754", "wd:Q631855",
