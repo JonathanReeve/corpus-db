@@ -235,10 +235,10 @@ def burrows_delta_dist(Z_a: np.ndarray, Z_b: np.ndarray) -> np.ndarray:
 def eder_delta_dist(Z_a: np.ndarray, Z_b: np.ndarray) -> np.ndarray:
     """Eder's Delta (`stylo::dist.eder`): linearly rank-weighted Manhattan distance on z-scores."""
     n_feat = Z_a.shape[1]
-    weights = np.arange(n_feat, 0, -1, dtype=np.float64) / n_feat
+    weights = (n_feat - np.arange(n_feat, dtype=np.float64) + 1.0) / n_feat
     out = np.empty((len(Z_a), len(Z_b)), dtype=np.float64)
     for i in range(len(Z_a)):
-        out[i] = np.mean(np.abs(Z_b - Z_a[i]) * weights, axis=1)
+        out[i] = np.sum(np.abs(Z_b - Z_a[i]) * weights, axis=1)
     return out
 
 
