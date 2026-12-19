@@ -559,4 +559,66 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn enrichers_reject_pre_birth_dates_and_preserve_wikidata_ol_key() {
+        use corpus_core::{Agent, Work, WorkAgent};
+
+        let mut work = Work {
+            work_id: "wd:Q1475956".to_string(),
+            title: "Melmoth the Wanderer".to_string(),
+            sort_title: "melmoth the wanderer".to_string(),
+            original_pub_year: None,
+            wikidata_qid: None,
+            openlibrary_key: Some("/works/OL2458892W".to_string()),
+            viaf_id: None,
+            primary_language: Some("en".to_string()),
+            description: None,
+            best_manifestation_id: None,
+            best_quality_rank: 35,
+            total_downloads: 0,
+            agents: vec![WorkAgent {
+                agent: Agent {
+                    agent_id: "pg:agent:5828".to_string(),
+                    name: "Maturin, Charles Robert".to_string(),
+                    sort_name: "maturin, charles robert".to_string(),
+                    birth_year: Some(1780),
+                    death_year: Some(1824),
+                    wikidata_qid: Some("Q561027".to_string()),
+                    viaf_id: None,
+                    gender: Some("male".to_string()),
+                    nationality: None,
+                },
+                role: "creator".to_string(),
+            }],
+            subjects: Vec::new(),
+        };
+
+        let wd = WikidataEnricher::default();
+        let bad_rec = WikidataRecord {
+            record_kind: Some("work".to_string()),
+            pg_id: Some("53685".to_string()),
+            wikipedia_url: None,
+            openlibrary_key: Some("/works/OL2458892W".to_string()),
+            work_qid: "Q1475956".to_string(),
+            work_label_en: Some("Melmoth the Wanderer".to_string()),
+            original_language: Some("en".to_string()),
+            original_pub_year: Some(67),
+            genres: Vec::new(),
+            settings: Vec::new(),
+            characters: Vec::new(),
+            motifs: Vec::new(),
+            main_subjects: Vec::new(),
+            movements: Vec::new(),
+            time_periods: Vec::new(),
+            forms: Vec::new(),
+            author_qid: Some("Q561027".to_string()),
+            author_gender: None,
+            author_nationality: None,
+            viaf_id: None,
+        };
+        wd.enrich_work_record(&bad_rec, "53685", &mut work);
+        assert_eq!(work.original_pub_year, None);
+        assert_eq!(work.openlibrary_key.as_deref(), Some("/works/OL2458892W"));
+    }
 }

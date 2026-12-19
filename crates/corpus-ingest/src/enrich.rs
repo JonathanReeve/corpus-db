@@ -198,8 +198,19 @@ impl WikidataEnricher {
             work.wikidata_qid = Some(rec.work_qid.clone());
         }
         if let Some(wd_year) = rec.original_pub_year {
-            // Authoritative Wikidata P577/P571 takes precedence over PG MARC edition imprint years.
-            work.original_pub_year = Some(wd_year);
+            // Authoritative Wikidata P577/P571 takes precedence over PG MARC edition imprint years,
+            // except reject obvious Wikidata typo/vandalism dates (e.g. `67` for Maturin's 1820
+            // *Melmoth the Wanderer*) when a single creator was born centuries later.
+            let creator_birth = work
+                .agents
+                .iter()
+                .find(|a| a.role == "creator")
+                .and_then(|a| a.agent.birth_year);
+            let looks_like_wd_typo =
+                creator_birth.is_some_and(|b| b >= 1600 && (1..1000).contains(&wd_year));
+            if !looks_like_wd_typo {
+                work.original_pub_year = Some(wd_year);
+            }
         }
         if work.viaf_id.is_none() {
             work.viaf_id = rec.viaf_id.clone();
@@ -430,12 +441,28 @@ impl OpenLibraryEnricher {
             return Vec::new();
         };
 
-        work.openlibrary_key = Some(ol.key.clone());
+        if work.openlibrary_key.is_none() {
+            work.openlibrary_key = Some(ol.key.clone());
+        }
         if work.original_pub_year.is_none() {
+            let creator_birth = work
+                .agents
+                .iter()
+                .find(|a| a.role == "creator")
+                .and_then(|a| a.agent.birth_year);
+            let creator_death = work
+                .agents
+                .iter()
+                .find(|a| a.role == "creator")
+                .and_then(|a| a.agent.death_year);
             work.original_pub_year = ol
                 .first_publish_date
                 .as_deref()
-                .and_then(extract_four_digit_year);
+                .and_then(extract_four_digit_year)
+                .filter(|&y| {
+                    creator_birth.is_none_or(|b| y >= b + 10)
+                        && creator_death.is_none_or(|d| y <= d + 40)
+                });
         }
 
         let mut existing: HashSet<(String, String)> = work

@@ -949,6 +949,8 @@ fn format_pub_year_provenance(raw: &str) -> (&'static str, Option<PillView>) {
         }
         "tei_header_event" => "TEI P5 header event",
         "corpus_canonical_work" => "Canonical work match in Corpus-DB",
+        "early_novels_db" => "Early Novels Database (UPenn/Swarthmore)",
+        "atcl_v14" => "At the Circulating Library (v14.0)",
         other if other.starts_with("wikidata_author_works") => "Wikidata author works (P50/P577)",
         other if other.starts_with("wikipedia_infobox") => "Wikipedia infobox",
         other if other.starts_with("corpus_reference") => "Corpus-internal literary history",
