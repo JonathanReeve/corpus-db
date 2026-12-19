@@ -205,11 +205,55 @@ def fetch_subcorpus_manifestations(
 
             if f.get("require_fiction"):
                 clauses.append(
-                    """EXISTS (SELECT 1 FROM work_subjects ws WHERE ws.work_id = w.work_id AND (
-                        (ws.scheme = 'lcsh' AND (LOWER(ws.value) LIKE '%fiction%' OR LOWER(ws.value) LIKE '%novel%'))
-                        OR (ws.scheme = 'genre' AND (LOWER(ws.value) LIKE '%novel%' OR LOWER(ws.value) LIKE '%fiction%'))
-                        OR (ws.scheme = 'bookshelf' AND (LOWER(ws.value) LIKE '%fiction%' OR LOWER(ws.value) LIKE '%novel%'))
-                    ))"""
+                    """(EXISTS (SELECT 1 FROM work_subjects ws WHERE ws.work_id = w.work_id AND (
+                        (ws.scheme = 'form' AND LOWER(ws.value) IN ('novel', 'fiction', 'novella'))
+                        OR (ws.scheme = 'lcsh'
+                            AND (LOWER(ws.value) LIKE '%fiction%' OR LOWER(ws.value) LIKE '%novel%')
+                            AND LOWER(ws.value) NOT LIKE '%non-fiction%'
+                            AND LOWER(ws.value) NOT LIKE '%nonfiction%'
+                            AND LOWER(ws.value) NOT LIKE '%non fiction%'
+                            AND LOWER(ws.value) NOT LIKE '%history and criticism%'
+                            AND LOWER(ws.value) NOT LIKE '%-- technique%'
+                            AND LOWER(ws.value) NOT LIKE '%fiction -- authorship%'
+                            AND LOWER(ws.value) NOT LIKE '%-- bibliography%'
+                            AND LOWER(ws.value) NOT LIKE '%-- bibliographies%'
+                            AND LOWER(ws.value) NOT LIKE '%-- dictionaries%'
+                            AND LOWER(ws.value) NOT LIKE '%-- indexes%'
+                            AND LOWER(ws.value) NOT LIKE '%-- study and teaching%'
+                            AND LOWER(ws.value) NOT LIKE '%-- periodicals%'
+                            AND LOWER(ws.value) NOT LIKE '%novelists%'
+                            AND LOWER(ws.value) NOT LIKE '%novelty%')
+                        OR (ws.scheme = 'genre'
+                            AND (LOWER(ws.value) LIKE '%novel%' OR LOWER(ws.value) LIKE '%fiction%')
+                            AND LOWER(ws.value) NOT LIKE '%non-fiction%'
+                            AND LOWER(ws.value) NOT LIKE '%nonfiction%'
+                            AND LOWER(ws.value) NOT LIKE '%non fiction%')
+                        OR (ws.scheme = 'bookshelf'
+                            AND (LOWER(ws.value) LIKE '%fiction%' OR LOWER(ws.value) LIKE '%novel%')
+                            AND LOWER(ws.value) NOT LIKE '%non-fiction%'
+                            AND LOWER(ws.value) NOT LIKE '%nonfiction%'
+                            AND LOWER(ws.value) NOT LIKE '%non fiction%')
+                    ))
+                    AND NOT EXISTS (SELECT 1 FROM work_subjects ws WHERE ws.work_id = w.work_id AND (
+                        (ws.scheme IN ('genre', 'bookshelf')
+                            AND (LOWER(ws.value) LIKE '%non-fiction%'
+                                 OR LOWER(ws.value) LIKE '%nonfiction%'
+                                 OR LOWER(ws.value) LIKE '%non fiction%'
+                                 OR LOWER(ws.value) IN (
+                                     'category: encyclopedias/dictionaries/reference',
+                                     'category: how to ...',
+                                     'category: cooking & drinking',
+                                     'category: law & criminology',
+                                     'category: teaching & education'
+                                 )))
+                        OR (ws.scheme = 'lcsh'
+                            AND (LOWER(ws.value) LIKE '%history and criticism%'
+                                 OR LOWER(ws.value) LIKE '%fiction -- technique%'
+                                 OR LOWER(ws.value) LIKE '%fiction -- authorship%'
+                                 OR LOWER(ws.value) LIKE '%fiction -- dictionaries%'
+                                 OR LOWER(ws.value) LIKE '%fiction -- bibliography%'))
+                        OR (ws.scheme = 'ml_form' AND LOWER(ws.value) = 'nonfiction')
+                    )))"""
                 )
 
             if f.get("subject_patterns"):
