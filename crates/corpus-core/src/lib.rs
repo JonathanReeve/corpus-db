@@ -1,5 +1,6 @@
 //! Core domain types, WEMI RDF/Oxigraph store, SQLite FTS5 index, zstd blobs, and snapshot exports.
 
+pub mod annotations;
 pub mod blobs;
 pub mod embeddings;
 pub mod error;
@@ -12,6 +13,7 @@ pub mod subcorpora;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
+pub use annotations::{AnnotationStore, AnnotationSummary, EntitySpan, TokenAnnotation};
 pub use blobs::{BlobRef, BlobStore, sha256_file};
 pub use embeddings::{EmbeddingIndex, SimilarWorkHit, SimilarWorkScore};
 pub use error::{CoreError, CoreResult};

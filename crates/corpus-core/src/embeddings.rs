@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 use crate::error::{CoreError, CoreResult};
 
 const MAGIC: &[u8; 4] = b"CDBE";
+const STYLO_MAGIC: &[u8; 4] = b"CDSM";
 
 /// Compact in-memory quantized MRL embedding index (`embeddings_index.bin`) for `<5 ms` exact cosine k-NN in pure Rust.
 #[derive(Clone)]
@@ -73,22 +74,48 @@ impl EmbeddingIndex {
         Self::open(&path).map(Some)
     }
 
+    /// Open `stylometry/stylo_index_en.bin` (or `stylo_index_en.bin`) if present in `snapshot_dir`.
+    pub fn open_stylo_optional(snapshot_dir: &Path) -> CoreResult<Option<Self>> {
+        let nested = snapshot_dir.join("stylometry/stylo_index_en.bin");
+        if nested.exists() {
+            return Self::open_stylo(&nested).map(Some);
+        }
+        let flat = snapshot_dir.join("stylo_index_en.bin");
+        if flat.exists() {
+            return Self::open_stylo(&flat).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Open a `CDBE` v1 neural embeddings index (`embeddings_index.bin`).
     pub fn open(path: &Path) -> CoreResult<Self> {
+        Self::open_inner(path, MAGIC, true)
+    }
+
+    /// Open a `CDSM` v1 stylometry Cosine Delta index (`stylo_index_en.bin`).
+    pub fn open_stylo(path: &Path) -> CoreResult<Self> {
+        Self::open_inner(path, STYLO_MAGIC, false)
+    }
+
+    fn open_inner(path: &Path, expected_magic: &[u8; 4], has_dispersion: bool) -> CoreResult<Self> {
         let file = File::open(path)?;
         let mut r = BufReader::new(file);
 
         let mut magic = [0u8; 4];
         r.read_exact(&mut magic)?;
-        if &magic != MAGIC {
+        if &magic != expected_magic {
             return Err(CoreError::Integrity(format!(
-                "invalid embeddings_index.bin magic in {}",
-                path.display()
+                "invalid index magic in {} (expected {:?}, got {:?})",
+                path.display(),
+                std::str::from_utf8(expected_magic).unwrap_or("?"),
+                magic
             )));
         }
         let version = read_u16(&mut r)?;
         if version != 1 {
             return Err(CoreError::Integrity(format!(
-                "unsupported embeddings_index.bin version {version}"
+                "unsupported index version {version} in {}",
+                path.display()
             )));
         }
         let count = read_u32(&mut r)? as usize;
@@ -112,7 +139,11 @@ impl EmbeddingIndex {
             r.read_exact(&mut id_bytes)?;
             let wid = String::from_utf8(id_bytes)
                 .map_err(|e| CoreError::Integrity(format!("invalid UTF-8 work_id: {e}")))?;
-            let disp = read_f32(&mut r)?;
+            let disp = if has_dispersion {
+                read_f32(&mut r)?
+            } else {
+                0.0
+            };
             r.read_exact(&mut row_u8)?;
 
             let offset = idx * dim;
@@ -189,5 +220,55 @@ impl EmbeddingIndex {
                 })
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn roundtrip_cdsm_stylo_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let stylo_dir = dir.path().join("stylometry");
+        std::fs::create_dir_all(&stylo_dir).unwrap();
+        let path = stylo_dir.join("stylo_index_en.bin");
+
+        let mut f = File::create(&path).unwrap();
+        f.write_all(b"CDSM").unwrap();
+        f.write_all(&1u16.to_le_bytes()).unwrap(); // version
+        f.write_all(&3u32.to_le_bytes()).unwrap(); // count
+        f.write_all(&4u16.to_le_bytes()).unwrap(); // dim
+        let mode = b"surface_pos:mfw1000";
+        f.write_all(&(mode.len() as u16).to_le_bytes()).unwrap();
+        f.write_all(mode).unwrap();
+
+        let rows: [(&str, [i8; 4]); 3] = [
+            ("w:a", [100, 0, 0, 0]),
+            ("w:b", [90, 40, 0, 0]),
+            ("w:c", [-100, 0, 0, 0]),
+        ];
+        for (wid, vec) in rows {
+            f.write_all(&(wid.len() as u16).to_le_bytes()).unwrap();
+            f.write_all(wid.as_bytes()).unwrap();
+            let raw: Vec<u8> = vec.iter().map(|&v| v as u8).collect();
+            f.write_all(&raw).unwrap();
+        }
+        f.flush().unwrap();
+
+        let idx = EmbeddingIndex::open_stylo_optional(dir.path())
+            .unwrap()
+            .expect("should load stylo_index_en.bin");
+        assert_eq!(idx.len(), 3);
+        assert_eq!(idx.dim, 4);
+        assert_eq!(idx.model_name, "surface_pos:mfw1000");
+
+        let hits = idx.similar("w:a", 2).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].work_id, "w:b");
+        assert!(hits[0].cosine_similarity > 0.9);
+        assert_eq!(hits[1].work_id, "w:c");
+        assert!(hits[1].cosine_similarity < -0.99);
     }
 }

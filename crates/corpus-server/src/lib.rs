@@ -70,6 +70,26 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/openapi.json", get(api::openapi_json))
         .route("/api/v1/works", get(api::list_works))
         .route("/api/v1/works/{work_id}", get(api::get_work))
+        .route(
+            "/api/v1/works/{work_id}/best",
+            get(api::get_work_best_manifestation),
+        )
+        .route("/api/v1/works/{work_id}/text", get(api::get_work_text))
+        .route("/api/v1/works/{work_id}/html", get(api::get_work_html))
+        .route(
+            "/api/v1/works/{work_id}/chapters",
+            get(api::get_work_chapters),
+        )
+        .route("/api/v1/works/{work_id}/tei", get(api::get_work_tei))
+        .route(
+            "/api/v1/works/{work_id}/annotations",
+            get(api::get_work_annotations),
+        )
+        .route("/api/v1/works/{work_id}/conllu", get(api::get_work_conllu))
+        .route(
+            "/api/v1/works/{work_id}/entities",
+            get(api::get_work_entities),
+        )
         .route("/api/v1/works/{work_id}/similar", get(api::similar_works))
         .route("/api/v1/subcorpora", get(api::list_subcorpora))
         .route("/api/v1/subcorpora/{slug}", get(api::get_subcorpus))
@@ -95,6 +115,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/manifestations/{id}/tei",
             get(api::get_manifestation_tei),
+        )
+        .route(
+            "/api/v1/manifestations/{id}/annotations",
+            get(api::get_manifestation_annotations),
+        )
+        .route(
+            "/api/v1/manifestations/{id}/conllu",
+            get(api::get_manifestation_conllu),
+        )
+        .route(
+            "/api/v1/manifestations/{id}/entities",
+            get(api::get_manifestation_entities),
         )
         .route("/api/v1/search", get(api::search_kwic))
         .route("/api/v1/facets/{field}", get(api::get_facets))

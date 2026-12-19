@@ -4,8 +4,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
 use corpus_core::{
-    FacetBucket, Manifestation, SearchHit, SegmentSummary, SimilarWorkHit, SnapshotStats,
-    SubcorpusSummary, Subject, Work, WorkDetail, WorksFilter, find_subcorpus,
+    AnnotationSummary, FacetBucket, Manifestation, SearchHit, SegmentSummary, SimilarWorkHit,
+    SnapshotStats, SubcorpusSummary, Subject, Work, WorkDetail, WorksFilter, find_subcorpus,
 };
 use serde::Deserialize;
 
@@ -54,6 +54,7 @@ pub struct SimilarWorkView {
     pub pub_year_display: Option<String>,
     pub similarity_pct: u8,
     pub similarity_str: String,
+    pub delta_str: String,
 }
 
 pub struct SubcorpusCardView {
@@ -267,6 +268,9 @@ struct WorkTemplate {
     wikidata_statement_pills: Vec<PillView>,
     similar_works: Vec<SimilarWorkView>,
     embeddings_model: Option<String>,
+    stylometric_works: Vec<SimilarWorkView>,
+    stylometry_model: Option<String>,
+    annotation_summary: Option<AnnotationSummary>,
 }
 
 #[derive(Template)]
@@ -333,6 +337,7 @@ fn similar_hit_to_view(h: SimilarWorkHit) -> SimilarWorkView {
         pub_year_display: h.original_pub_year.map(format_pub_year),
         similarity_pct: (clamped * 100.0).round() as u8,
         similarity_str: format!("{:.3}", h.cosine_similarity),
+        delta_str: format!("{:.3}", 1.0 - h.cosine_similarity),
     }
 }
 
@@ -803,6 +808,9 @@ pub async fn work_page(
         toc,
         similar_works,
         embeddings_model,
+        stylometric_works,
+        stylometry_model,
+        annotation_summary,
     ) = tokio::task::spawn_blocking(move || {
         let snap = state.current_snapshot();
         let detail = snap.sqlite.get_work(&work_id)?;
@@ -848,6 +856,33 @@ pub async fn work_page(
             (Vec::new(), None)
         };
 
+        let (stylometric_works, stylometry_model) = if let Some(ref idx) = snap.stylometry {
+            let model = Some(idx.model_name.clone());
+            let hits = if let Some(scores) = idx.similar(&work_id, 10) {
+                snap.sqlite
+                    .hydrate_similar_works(&scores)?
+                    .into_iter()
+                    .map(similar_hit_to_view)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (hits, model)
+        } else {
+            (Vec::new(), None)
+        };
+
+        let annotation_summary = if let Some(ref store) = snap.annotations {
+            let preferred = if primary_manifestation_id.is_empty() {
+                None
+            } else {
+                Some(primary_manifestation_id.as_str())
+            };
+            store.get_for_work(&work_id, preferred)?
+        } else {
+            None
+        };
+
         Ok::<_, corpus_core::CoreError>((
             detail,
             primary_manifestation_id,
@@ -855,6 +890,9 @@ pub async fn work_page(
             toc,
             similar_works,
             embeddings_model,
+            stylometric_works,
+            stylometry_model,
+            annotation_summary,
         ))
     })
     .await
@@ -917,6 +955,9 @@ pub async fn work_page(
         wikidata_statement_pills,
         similar_works,
         embeddings_model,
+        stylometric_works,
+        stylometry_model,
+        annotation_summary,
     })
 }
 

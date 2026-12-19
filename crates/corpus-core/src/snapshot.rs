@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::annotations::AnnotationStore;
 use crate::blobs::{BlobStore, sha256_file};
 use crate::embeddings::EmbeddingIndex;
 use crate::error::{CoreError, CoreResult};
@@ -17,6 +18,8 @@ pub struct Snapshot {
     pub rdf: RdfStore,
     pub blobs: BlobStore,
     pub embeddings: Option<EmbeddingIndex>,
+    pub stylometry: Option<EmbeddingIndex>,
+    pub annotations: Option<AnnotationStore>,
 }
 
 impl Snapshot {
@@ -37,6 +40,8 @@ impl Snapshot {
         let rdf = RdfStore::open_read_only(&canonical.join("oxigraph"))?;
         let blobs = BlobStore::new(canonical.join("blobs"));
         let embeddings = EmbeddingIndex::open_optional(&canonical)?;
+        let stylometry = EmbeddingIndex::open_stylo_optional(&canonical)?;
+        let annotations = AnnotationStore::open_optional(&canonical)?;
 
         Ok(Self {
             root_dir: canonical,
@@ -45,7 +50,28 @@ impl Snapshot {
             rdf,
             blobs,
             embeddings,
+            stylometry,
+            annotations,
         })
+    }
+
+    /// Resolve the best manifestation ID for a canonical work (prefers `best_manifestation_id`,
+    /// falling back to the highest-ranked available manifestation).
+    pub fn resolve_best_manifestation_id(&self, work_id: &str) -> CoreResult<String> {
+        let detail = self.sqlite.get_work(work_id)?;
+        detail
+            .work
+            .best_manifestation_id
+            .or_else(|| {
+                detail
+                    .manifestations
+                    .into_iter()
+                    .next()
+                    .map(|m| m.manifestation_id)
+            })
+            .ok_or_else(|| {
+                CoreError::NotFound(format!("work `{work_id}` has no available manifestations"))
+            })
     }
 
     /// Load all segments for a manifestation from its content-addressed zstd blob.

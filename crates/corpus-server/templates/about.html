@@ -6,8 +6,11 @@
 <section class="hero">
   <h1>About Corpus-DB</h1>
   <p class="lead">
-    A scriptable database, linguistic annotation archive, and API for plain-text and TEI P5 literary corpora,
-    built for digital humanities and computational literary analysis since 2017.
+    A scriptable database, pre-computed computational analysis archive, and API for plain-text and TEI P5 literary corpora,
+    built for digital humanities and computational literary analysis since 2017. Rather than making every researcher
+    re-parse and re-embed the same books from scratch, Corpus-DB pre-computes rich <strong>linguistic</strong> (SpaCy POS,
+    lemmas, dependencies, NER, served as CoNLL-U &amp; Parquet), <strong>semantic</strong> (Qwen3 embeddings &amp; UMAP/PaCMAP maps),
+    and <strong>stylometric</strong> (Cosine / Würzburg Delta) layers directly from the clean full texts.
   </p>
 </section>
 
@@ -36,8 +39,8 @@
   <h2>System &amp; Data Pipeline Architecture</h2>
   <p class="muted">
     Every release of Corpus-DB v2 is built offline as an immutable, SHA-256-verified snapshot combining cleaned full texts,
-    deduplicated WEMI bibliographic records, full-pipeline SpaCy linguistic annotations, neural text embeddings,
-    interactive UMAP/PaCMAP literary maps, and linked RDF triples.
+    deduplicated WEMI bibliographic records, and pre-computed linguistic (SpaCy CoNLL-U/Parquet), semantic (Qwen3 neural
+    embeddings &amp; UMAP/PaCMAP maps), and stylometric (Cosine Delta) data layers alongside linked RDF triples.
   </p>
   <div style="overflow-x:auto; margin-top:1rem;">
     <svg viewBox="0 0 980 500" width="100%" style="max-width:980px; display:block; margin:0 auto; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" role="img" aria-label="Corpus-DB v2 End-to-End Architecture Diagram">
@@ -98,10 +101,10 @@
       <text x="28" y="325" font-size="10" fill="var(--muted)">Byte-exact character offsets aligned to bodymatter/chapter segments</text>
 
       <rect x="498" y="236" width="468" height="98" rx="8" fill="var(--badge-bg)" stroke="var(--accent)" stroke-width="1.3"/>
-      <text x="512" y="256" font-size="11" font-weight="700" fill="var(--badge-text)" letter-spacing="0.04em">4B. NEURAL EMBEDDINGS &amp; LITERARY MAPS</text>
-      <text x="512" y="275" font-size="11" fill="var(--text)">• Qwen3-Embedding-0.6B over bodymatter chunks (63,317+ works, 1024d)</text>
-      <text x="512" y="292" font-size="11" fill="var(--text)">• Compact int8 CDBE k-NN index for instant "Similar Works" discovery</text>
-      <text x="512" y="309" font-size="11" fill="var(--text)">• Dedicated UMAP + PaCMAP 2D maps for every featured subcorpus</text>
+      <text x="512" y="256" font-size="11" font-weight="700" fill="var(--badge-text)" letter-spacing="0.04em">4B. SEMANTIC EMBEDDINGS &amp; STYLOMETRY</text>
+      <text x="512" y="275" font-size="11" fill="var(--text)">• Qwen3-Embedding-0.6B over bodymatter (63,317+ works, 1024d)</text>
+      <text x="512" y="292" font-size="11" fill="var(--text)">• SpaCy Cosine/Würzburg Delta stylometry (15,286 works · 364k ch.)</text>
+      <text x="512" y="309" font-size="11" fill="var(--text)">• Int8 CDBE + CDSM k-NN indices &amp; dedicated UMAP/PaCMAP maps</text>
       <text x="512" y="325" font-size="10" fill="var(--muted)">Cross-checked with MinHash to audit near-duplicate Works &amp; translations</text>
 
       <!-- Arrows Row 3 -> Row 4 -->
@@ -145,8 +148,9 @@
     <h2>Computational Analysis Layers</h2>
     <ul>
       <li><strong>Deduplicating &amp; Merging Works (5-Tier WEMI Alignment + Embedding Audit):</strong> When the same literary work appears across Project Gutenberg, DraCor, ELTeC, Wikisource, and Chawton House, our 4-tier <code>WorkAligner</code> reconciles editions via Wikidata QID, normalized author + title, 64-hash MinHash LSH shingling, and unique-title matching—merging manifestations under a single canonical Work and promoting scholarly <code>gold_tei</code> and complete editions over split volumes. A 5th post-hoc tier scans all 63k+ <code>Qwen3</code> embeddings (~2B pairs) cross-checked with MinHash Jaccard and bibliographic guardrails to catch UK/US re-titled editions, revised proofreadings, and cross-language translations while rejecting multi-volume siblings (<a href="https://github.com/JonathanReeve/corpus-db/blob/main/docs/deduplication-and-work-merging.md" target="_blank" rel="noopener">full deduplication methodology &rarr;</a>).</li>
-      <li><strong>Full-Pipeline SpaCy Linguistic Annotations:</strong> Over 15,660 English literary works (1.60 billion tokens, 56.9 million named entities) are annotated with reproducible <code>en_core_web_lg</code> pipelines—recording lemmas, UPOS and Penn Treebank part-of-speech tags, morphological features, syntactic dependency parses, and Named Entity Recognition (NER) in content-addressed Apache Parquet tables with byte-exact character offsets back to canonical segments.</li>
-      <li><strong>Neural Text Embeddings &amp; Interactive Maps:</strong> Long-context <code>Qwen3-Embedding-0.6B</code> vectors computed over clean bodymatter (63,317+ works) power instant nearest-neighbor discovery, dedicated <a href="/map">UMAP &amp; PaCMAP literary maps</a> for every <a href="/subcorpora">featured subcorpus</a>, and cosine-similarity duplicate auditing.</li>
+      <li><strong>Pre-Computed Linguistic Annotations (SpaCy &rarr; CoNLL-U, Entities &amp; Parquet):</strong> Over 15,660 English literary works (1.60 billion tokens, 56.9 million named entities) are pre-parsed with reproducible <code>en_core_web_lg</code> pipelines—recording lemmas, UPOS and Penn Treebank part-of-speech tags, morphological features, syntactic dependency parses, and Named Entity Recognition (NER) in content-addressed Apache Parquet tables with byte-exact character offsets back to canonical segments. All layers are directly downloadable through the REST API as standard Universal Dependencies <strong>CoNLL-U</strong> (<code>/api/v1/works/{id}/conllu</code>), <strong>Named Entities</strong> JSON/CSV (<code>/entities</code>), <strong>JSON tokens</strong>, or raw <strong>Apache Parquet</strong>—alongside best-edition work shortcuts (<code>/best</code>, <code>/text</code>, <code>/chapters</code>).</li>
+      <li><strong>Neural Text Embeddings &amp; Interactive Maps:</strong> Long-context <code>Qwen3-Embedding-0.6B</code> vectors computed over clean bodymatter (63,317+ works) power instant semantic nearest-neighbor discovery, dedicated <a href="/map">UMAP &amp; PaCMAP literary maps</a> for every <a href="/subcorpora">featured subcorpus</a>, and cosine-similarity duplicate auditing.</li>
+      <li><strong>SpaCy-Native Stylometry &amp; Cosine / Würzburg Delta:</strong> Reusing our SpaCy token tables across 15,286 English works (364,445 chapters), Corpus-DB computes POS-disambiguated most-frequent-word z-score profiles (verified to machine precision against R <code>stylo</code>) to serve live <strong>Stylistic Neighbors</strong> (<code>?space=stylometric</code>) alongside semantic neighbors—separating authorial style (97.8% same-author accuracy) from topic and genre (<a href="https://github.com/JonathanReeve/corpus-db/blob/main/docs/stylometry-findings.md" target="_blank" rel="noopener">stylometry findings &amp; benchmarks &rarr;</a>).</li>
       <li><strong>Lexical &amp; Stylometric Fiction Classifier (<code>classify_fiction.py</code>):</strong> Because catalog subject headings alone let literary criticism, biographies, and reference guides leak into fiction queries, Corpus-DB runs an author-grouped 5-fold cross-validated L2-regularized logistic regression over 3,000 log-TF-IDF non-proper-noun words plus 12 structural/stylometric features (quotation &amp; dialogue-verb density, 1st/2nd/3rd-person pronouns, digits, citation brackets, mean word length, short-paragraph ratio, line breaks, and dramatic speaker lines) sampled from interior bodymatter across 55,866 English works—storing <code>fiction_prob</code> and conservative <code>ml_form</code> labels while protecting explicitly verified novels. Every enriched publication date also records its exact provenance (Wikidata, Open Library, Wikipedia bibliographies, Early Novels Database, ATCL v14, Oxford OAI-PMH, or frontmatter copyright).</li>
     </ul>
   </div>

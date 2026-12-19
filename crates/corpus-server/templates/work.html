@@ -123,41 +123,87 @@
   </div>
 </div>
 
-{% if !similar_works.is_empty() %}
-<div class="card mt-2">
-  <h2>Nearest Literary Neighbors
-    <span class="info-tip" tabindex="0" data-tip="Top semantically nearest canonical works computed from whole-book neural text embeddings (bodymatter segments only; cosine similarity).">i</span>
-  </h2>
-  {% match embeddings_model %}
-    {% when Some with (m) %}<p class="muted" style="font-size:0.88rem; margin-top:-0.4rem;">Space: <code>semantic</code> ({{ m }}) &middot; <a href="/api/v1/works/{{ detail.work.work_id }}/similar?space=semantic&amp;k=20">JSON API &rarr;</a></p>{% when None %}
-  {% endmatch %}
-  <table>
-    <thead>
-      <tr>
-        <th>Work</th>
-        <th>Author(s)</th>
-        <th>Year</th>
-        <th>Similarity</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for sw in similar_works %}
-      <tr>
-        <td><a href="/works/{{ sw.work_id }}"><strong>{{ sw.title }}</strong></a></td>
-        <td>{{ sw.authors }}</td>
-        <td>{% match sw.pub_year_display %}{% when Some with (y) %}{{ y }}{% when None %}—{% endmatch %}</td>
-        <td style="min-width:140px;">
-          <div style="display:flex; align-items:center; gap:0.5rem;">
-            <div style="flex:1; height:8px; border-radius:4px; background:var(--border); overflow:hidden;">
-              <div style="width:{{ sw.similarity_pct }}%; height:100%; background:var(--accent);"></div>
-            </div>
-            <code style="font-size:0.82rem;">{{ sw.similarity_str }}</code>
-          </div>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+{% if !similar_works.is_empty() || !stylometric_works.is_empty() %}
+<div class="{% if !similar_works.is_empty() && !stylometric_works.is_empty() %}grid-2 {% endif %}mt-2">
+  {% if !similar_works.is_empty() %}
+  <div class="card">
+    <h2>Nearest Semantic Neighbors
+      <span class="info-tip" tabindex="0" data-tip="Top semantically nearest canonical works computed from whole-book neural text embeddings (bodymatter segments only; higher cosine similarity = closer in topic, genre, and narrative world).">i</span>
+    </h2>
+    {% match embeddings_model %}
+      {% when Some with (m) %}<p class="muted" style="font-size:0.86rem; margin-top:-0.4rem;">Space: <code>semantic</code> ({{ m }}) &middot; <a href="/api/v1/works/{{ detail.work.work_id }}/similar?space=semantic&amp;k=20">JSON API &rarr;</a></p>{% when None %}
+    {% endmatch %}
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Work</th>
+            <th>Author(s)</th>
+            <th>Year</th>
+            <th>Cosine</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sw in similar_works %}
+          <tr>
+            <td><a href="/works/{{ sw.work_id }}"><strong>{{ sw.title }}</strong></a></td>
+            <td>{{ sw.authors }}</td>
+            <td>{% match sw.pub_year_display %}{% when Some with (y) %}{{ y }}{% when None %}—{% endmatch %}</td>
+            <td style="min-width:110px;" title="Cosine similarity: {{ sw.similarity_str }}">
+              <div style="display:flex; align-items:center; gap:0.45rem;">
+                <div style="flex:1; height:8px; border-radius:4px; background:var(--border); overflow:hidden;">
+                  <div style="width:{{ sw.similarity_pct }}%; height:100%; background:var(--accent);"></div>
+                </div>
+                <code style="font-size:0.8rem;">{{ sw.similarity_str }}</code>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if !stylometric_works.is_empty() %}
+  <div class="card">
+    <h2>Stylistic Neighbors (Cosine &Delta;)
+      <span class="info-tip" tabindex="0" data-tip="Top stylistically closest works measured by Evert et al. (2017) Cosine / Würzburg Delta over SpaCy POS-disambiguated most-frequent words (surface_pos, 1,000 MFW). Lower Δ (= 1 − cos) indicates a closer authorial/syntactic fingerprint.">i</span>
+    </h2>
+    {% match stylometry_model %}
+      {% when Some with (m) %}<p class="muted" style="font-size:0.86rem; margin-top:-0.4rem;">Space: <code>stylometric</code> ({{ m }}) &middot; <a href="/api/v1/works/{{ detail.work.work_id }}/similar?space=stylometric&amp;k=20">JSON API &rarr;</a></p>{% when None %}
+    {% endmatch %}
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Work</th>
+            <th>Author(s)</th>
+            <th>Year</th>
+            <th>Cosine &Delta;</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sw in stylometric_works %}
+          <tr>
+            <td><a href="/works/{{ sw.work_id }}"><strong>{{ sw.title }}</strong></a></td>
+            <td>{{ sw.authors }}</td>
+            <td>{% match sw.pub_year_display %}{% when Some with (y) %}{{ y }}{% when None %}—{% endmatch %}</td>
+            <td style="min-width:110px;" title="Cosine Delta: {{ sw.delta_str }} (cosine similarity: {{ sw.similarity_str }})">
+              <div style="display:flex; align-items:center; gap:0.45rem;">
+                <div style="flex:1; height:8px; border-radius:4px; background:var(--border); overflow:hidden;">
+                  <div style="width:{{ sw.similarity_pct }}%; height:100%; background:var(--accent);"></div>
+                </div>
+                <code style="font-size:0.8rem;">{{ sw.delta_str }}</code>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 
@@ -184,7 +230,21 @@
     <code>/api/v1/manifestations/{{ sm.manifestation_id }}/text</code> &middot;
     <code>/api/v1/manifestations/{{ sm.manifestation_id }}/html</code> &middot;
     <code>/api/v1/manifestations/{{ sm.manifestation_id }}/chapters</code>
+    &middot; Best-edition shortcuts: <code>/api/v1/works/{{ detail.work.work_id }}/best</code>, <code>/text</code>, <code>/chapters</code>
   </p>
+  {% match annotation_summary %}
+    {% when Some with (ann) %}
+  <p class="muted" style="font-size:0.88rem;">
+    <span class="badge badge-ok">Linguistic Annotations</span>
+    {{ ann.tool }} <code>{{ ann.model_name }}</code> ({{ ann.token_count }} tokens &middot; {{ ann.sentence_count }} sentences &middot; {{ ann.entity_count }} entities)
+    &middot; <a href="/api/v1/works/{{ detail.work.work_id }}/annotations">Metadata JSON &rarr;</a>
+    &middot; With <code>X-API-Key</code>:
+    <code>/api/v1/works/{{ detail.work.work_id }}/conllu</code> &middot;
+    <code>/api/v1/works/{{ detail.work.work_id }}/entities</code> &middot;
+    <code>/api/v1/works/{{ detail.work.work_id }}/annotations?format=parquet</code>
+  </p>
+    {% when None %}
+  {% endmatch %}
   {% if !toc.is_empty() %}
   <table>
     <thead>
