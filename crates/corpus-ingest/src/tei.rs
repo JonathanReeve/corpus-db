@@ -677,7 +677,15 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
     let mut cur_text = String::new();
     let mut cur_html = String::new();
 
-    let mut div_depth: usize = 0;
+    #[derive(Debug, Clone)]
+    struct DivFrame {
+        dtype: String,
+        n_attr: Option<String>,
+        head: Option<String>,
+        is_structural: bool,
+    }
+
+    let mut div_stack: Vec<DivFrame> = Vec::new();
     let mut capturing_head = false;
     let mut head_buf = String::new();
     let mut in_speaker = false;
@@ -686,6 +694,79 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
     let mut has_verse = false;
     let mut has_drama = false;
     let mut has_paratext = false;
+
+    let format_frame_label = |frame: &DivFrame| -> Option<String> {
+        if let Some(ref h) = frame.head {
+            let trimmed = h.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        let n = frame
+            .n_attr
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let prefix = match frame.dtype.as_str() {
+            "act" => "Act",
+            "scene" => "Scene",
+            "part" => "Part",
+            "book" => "Book",
+            "volume" | "vol" => "Volume",
+            "chapter" => "Chapter",
+            "canto" => "Canto",
+            _ => return None,
+        };
+        Some(format!("{prefix} {n}"))
+    };
+
+    let compose_hierarchical_title =
+        |stack: &[DivFrame], leaf_title: Option<String>| -> Option<String> {
+            // Collect ancestor container headings (e.g., Act 1, Part I, Book II)
+            let mut parts: Vec<String> = Vec::new();
+            let ancestors = if stack.len() > 1 {
+                &stack[..stack.len() - 1]
+            } else {
+                &[]
+            };
+            for frame in ancestors {
+                if !matches!(
+                    frame.dtype.as_str(),
+                    "act" | "part" | "book" | "volume" | "vol" | "section" | "canto"
+                ) {
+                    continue;
+                }
+                if let Some(lbl) = format_frame_label(frame)
+                    && lbl.chars().count() <= 80
+                    && !parts.iter().any(|p| p.eq_ignore_ascii_case(&lbl))
+                {
+                    parts.push(lbl);
+                }
+            }
+
+            let leaf = leaf_title.or_else(|| stack.last().and_then(format_frame_label));
+            match (parts.is_empty(), leaf) {
+                (true, l) => l,
+                (false, None) => Some(parts.join(", ")),
+                (false, Some(l)) => {
+                    // Avoid duplicating an ancestor label already embedded in the leaf heading
+                    // (e.g., DraCor "<head>ACTVS 1. SCENA 2.</head>" inside "<div type='act'><head>ACTVS 1.</head>")
+                    let l_norm = l.to_ascii_lowercase();
+                    let filtered: Vec<String> = parts
+                        .into_iter()
+                        .filter(|p| {
+                            let p_norm = p.trim_end_matches('.').to_ascii_lowercase();
+                            p_norm.is_empty() || !l_norm.contains(&p_norm)
+                        })
+                        .collect();
+                    if filtered.is_empty() {
+                        Some(l)
+                    } else {
+                        Some(format!("{}, {}", filtered.join(", "), l))
+                    }
+                }
+            }
+        };
 
     let flush_seg =
         |segs: &mut Vec<(SegmentDivision, SegmentKind, Option<String>, String, String)>,
@@ -772,7 +853,8 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
                     }
                     "div" | "div1" | "div2" | "div3" => {
                         let dtype = attr_val(e, "type").unwrap_or_default().to_ascii_lowercase();
-                        let is_structural_split = div_depth <= 1
+                        let n_attr = attr_val(e, "n");
+                        let is_structural_split = div_stack.len() <= 1
                             || matches!(
                                 dtype.as_str(),
                                 "chapter"
@@ -787,11 +869,14 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
                                     | "level3"
                             );
                         if is_structural_split {
+                            let final_title =
+                                compose_hierarchical_title(&div_stack, cur_title.take());
+                            let mut t_opt = final_title;
                             flush_seg(
                                 &mut segments_raw,
                                 current_div_kind,
                                 cur_kind,
-                                &mut cur_title,
+                                &mut t_opt,
                                 &mut cur_text,
                                 &mut cur_html,
                             );
@@ -821,7 +906,12 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
                                 }
                             };
                         }
-                        div_depth += 1;
+                        div_stack.push(DivFrame {
+                            dtype,
+                            n_attr,
+                            head: None,
+                            is_structural: is_structural_split,
+                        });
                     }
                     "head" => {
                         capturing_head = true;
@@ -884,12 +974,48 @@ fn extract_tei_text(xml: &str) -> Result<ExtractedText> {
                 }
                 match name.as_str() {
                     "div" | "div1" | "div2" | "div3" => {
-                        div_depth = div_depth.saturating_sub(1);
+                        if let Some(frame) = div_stack.last()
+                            && frame.is_structural
+                            && !cur_text.trim().is_empty()
+                        {
+                            let mut t_opt =
+                                compose_hierarchical_title(&div_stack, cur_title.take());
+                            flush_seg(
+                                &mut segments_raw,
+                                current_div_kind,
+                                cur_kind,
+                                &mut t_opt,
+                                &mut cur_text,
+                                &mut cur_html,
+                            );
+                        }
+                        div_stack.pop();
                     }
                     "head" if capturing_head => {
                         capturing_head = false;
                         let h = collapse_ws(&head_buf);
                         if !h.is_empty() {
+                            if let Some(frame) = div_stack.last_mut() {
+                                // Prefer a structural label (e.g., "ACTVS 1." after a play-title <head>)
+                                let looks_structural = {
+                                    let hl = h.to_ascii_lowercase();
+                                    hl.starts_with("act")
+                                        || hl.starts_with("akt")
+                                        || hl.starts_with("atto")
+                                        || hl.starts_with("scene")
+                                        || hl.starts_with("scène")
+                                        || hl.starts_with("scena")
+                                        || hl.starts_with("szene")
+                                        || hl.starts_with("aufzug")
+                                        || hl.starts_with("auftritt")
+                                        || hl.starts_with("part")
+                                        || hl.starts_with("book")
+                                        || hl.starts_with("chapter")
+                                };
+                                if frame.head.is_none() || looks_structural {
+                                    frame.head = Some(h.clone());
+                                }
+                            }
                             if cur_title.is_none() {
                                 cur_title = Some(h.clone());
                             }

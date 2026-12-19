@@ -168,7 +168,7 @@
               ZSTD_SYS_USE_PKG_CONFIG = "1";
             };
 
-            # Reproducible Python environment for full-pipeline SpaCy Parquet annotation
+            # Reproducible Python environment for full-pipeline SpaCy Parquet annotation & stylometry
             nlp = pkgs.mkShell {
               packages = [
                 (pkgs.python3.withPackages (
@@ -177,11 +177,24 @@
                     spacy-models.en_core_web_lg
                     pyarrow
                     zstandard
+                    scipy
+                    scikit-learn
                   ]
                 ))
                 pkgs.sqlite
                 pkgs.zstd
                 pkgs.duckdb
+              ];
+            };
+
+            # Reference R computationalstylistics/stylo shell for cross-checking Python stylometry
+            stylo = pkgs.mkShell {
+              packages = [
+                (pkgs.rWrapper.override {
+                  packages = with pkgs.rPackages; [
+                    stylo
+                  ];
+                })
               ];
             };
           };

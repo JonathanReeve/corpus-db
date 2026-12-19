@@ -10,7 +10,7 @@ use corpus_core::{
 };
 use corpus_ingest::{
     BuildConfig, GutenbergAdapter, MirrorConfig, TeiIngestOptions, build_snapshot,
-    ingest_tei_manifest_with_options, run_pg_mirror,
+    ingest_tei_manifest_with_options, resegment_tei_manifestations, run_pg_mirror,
 };
 use corpus_server::auth::AuthStore;
 use corpus_server::{ServerConfig, serve};
@@ -99,6 +99,22 @@ enum Cmd {
         /// Directory where `works.parquet` and `manifestations.parquet` will be written
         #[arg(long)]
         out_dir: PathBuf,
+    },
+
+    /// Re-segment stored TEI manifestations (e.g. DraCor) from their `tei_blob_sha256` blobs
+    ResegmentTei {
+        /// Path to `meta.sqlite`
+        #[arg(long)]
+        db: PathBuf,
+        /// Directory containing existing `tei_blob_sha256` blobs
+        #[arg(long)]
+        blob_dir: PathBuf,
+        /// Directory where updated segment/HTML blobs will be written
+        #[arg(long)]
+        out_blob_dir: PathBuf,
+        /// Source ID prefix to re-segment (e.g. `dracor-`)
+        #[arg(long, default_value = "dracor-")]
+        source_prefix: String,
     },
 
     /// Publish a verified local snapshot to a remote VPS and atomically swap `releases/current`
@@ -331,6 +347,17 @@ async fn main() -> Result<()> {
                     "manifestations_sha256": manifs_sha,
                 }))?
             );
+        }
+
+        Cmd::ResegmentTei {
+            db,
+            blob_dir,
+            out_blob_dir,
+            source_prefix,
+        } => {
+            let report =
+                resegment_tei_manifestations(&db, &blob_dir, &out_blob_dir, &source_prefix)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
 
         Cmd::Publish {

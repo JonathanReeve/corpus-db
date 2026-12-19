@@ -1047,3 +1047,122 @@ fn sanitize_id(raw: &str) -> String {
         })
         .collect()
 }
+
+#[derive(Debug, Default, Serialize)]
+pub struct ResegmentReport {
+    pub scanned: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    pub missing_tei_blob: usize,
+    pub errors: usize,
+}
+
+/// Re-run `parse_tei_p5` over stored `tei_blob_sha256` blobs matching `source_prefix` (e.g. `"dracor-"`),
+/// writing only changed segment/HTML blobs into `out_blob_dir` and updating `meta_db`.
+pub fn resegment_tei_manifestations(
+    meta_db: &Path,
+    read_blob_dir: &Path,
+    out_blob_dir: &Path,
+    source_prefix: &str,
+) -> Result<ResegmentReport> {
+    let read_blobs = BlobStore::new(read_blob_dir);
+    let write_blobs = BlobStore::new(out_blob_dir);
+    let mut conn = rusqlite::Connection::open(meta_db)
+        .with_context(|| format!("open SQLite metadata DB {}", meta_db.display()))?;
+
+    struct ResegRow {
+        mid: String,
+        source_id: String,
+        source_record_id: String,
+        tei_sha_opt: Option<String>,
+        old_seg_sha_opt: Option<String>,
+    }
+
+    let like_pat = format!("{source_prefix}%");
+    let rows: Vec<ResegRow> = {
+        let mut stmt = conn.prepare(
+            "SELECT manifestation_id, source_id, source_record_id, tei_blob_sha256, segments_blob_sha256 \
+             FROM manifestations WHERE source_id LIKE ?1 AND tei_blob_sha256 IS NOT NULL",
+        )?;
+        stmt.query_map([like_pat], |r| {
+            Ok(ResegRow {
+                mid: r.get::<_, String>(0)?,
+                source_id: r.get::<_, String>(1)?,
+                source_record_id: r.get::<_, String>(2)?,
+                tei_sha_opt: r.get::<_, Option<String>>(3)?,
+                old_seg_sha_opt: r.get::<_, Option<String>>(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    let mut report = ResegmentReport::default();
+    let mut updates: Vec<(String, String, i64, String)> = Vec::new();
+
+    for ResegRow {
+        mid,
+        source_id,
+        source_record_id,
+        tei_sha_opt,
+        old_seg_sha_opt,
+    } in rows
+    {
+        report.scanned += 1;
+        let Some(tei_sha) = tei_sha_opt else {
+            report.missing_tei_blob += 1;
+            continue;
+        };
+        let xml = match read_blobs.get_string(&tei_sha) {
+            Ok(s) => s,
+            Err(_) => {
+                report.missing_tei_blob += 1;
+                continue;
+            }
+        };
+        let prov = TeiProvenanceOverrides {
+            source_id,
+            source_record_id,
+            default_license_spdx: Some("CC0-1.0".to_string()),
+            ..Default::default()
+        };
+        let parsed = match parse_tei_p5(&xml, &prov) {
+            Ok(p) => p,
+            Err(e) => {
+                warn!(manifestation_id = %mid, error = %e, "failed to re-parse TEI");
+                report.errors += 1;
+                continue;
+            }
+        };
+        let segs_json = serde_json::to_string(&parsed.extracted.segments)?;
+        let segs_ref = write_blobs.put_str(&segs_json)?;
+        if old_seg_sha_opt.as_deref() == Some(segs_ref.sha256.as_str()) {
+            report.unchanged += 1;
+            continue;
+        }
+        let html_ref = write_blobs.put_str(&parsed.extracted.clean_html)?;
+        updates.push((
+            segs_ref.sha256,
+            html_ref.sha256,
+            parsed.extracted.chapter_count,
+            mid,
+        ));
+        report.updated += 1;
+    }
+
+    if !updates.is_empty() {
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "UPDATE manifestations \
+                 SET segments_blob_sha256 = ?1, clean_html_blob_sha256 = ?2, chapter_count = ?3 \
+                 WHERE manifestation_id = ?4",
+            )?;
+            for (seg_sha, html_sha, ch_cnt, mid) in &updates {
+                stmt.execute(rusqlite::params![seg_sha, html_sha, ch_cnt, mid])?;
+            }
+        }
+        tx.commit()?;
+    }
+
+    Ok(report)
+}

@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}About &amp; History — Corpus-DB v2{% endblock %}
+{% block title %}About &amp; Architecture — Corpus-DB v2{% endblock %}
 
 {% block content %}
 <section class="hero">
   <h1>About Corpus-DB</h1>
   <p class="lead">
-    A scriptable database and API for plain-text and structured literary archives, built for digital humanities
-    and computational literary analysis since 2017.
+    A scriptable database, linguistic annotation archive, and API for plain-text and TEI P5 literary corpora,
+    built for digital humanities and computational literary analysis since 2017.
   </p>
 </section>
 
@@ -32,17 +32,153 @@
   </p>
 </section>
 
+<section class="card mt-2">
+  <h2>System &amp; Data Pipeline Architecture</h2>
+  <p class="muted">
+    Every release of Corpus-DB v2 is built offline as an immutable, SHA-256-verified snapshot combining cleaned full texts,
+    deduplicated WEMI bibliographic records, full-pipeline SpaCy linguistic annotations, neural text embeddings,
+    interactive UMAP/PaCMAP literary maps, and linked RDF triples.
+  </p>
+  <div style="overflow-x:auto; margin-top:1rem;">
+    <svg viewBox="0 0 980 500" width="100%" style="max-width:980px; display:block; margin:0 auto; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" role="img" aria-label="Corpus-DB v2 End-to-End Architecture Diagram">
+      <defs>
+        <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--accent)"/>
+        </marker>
+      </defs>
+
+      <!-- Row 1: Sources -->
+      <rect x="14" y="14" width="952" height="78" rx="8" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+      <text x="28" y="34" font-size="11" font-weight="700" fill="var(--accent)" letter-spacing="0.04em">1. LITERARY ARCHIVES &amp; HARVESTING (65 SOURCES)</text>
+      <rect x="28" y="43" width="218" height="38" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="137" y="60" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Project Gutenberg</text>
+      <text x="137" y="74" text-anchor="middle" font-size="10" fill="var(--muted)">HTML5 / RDF / Plain Text</text>
+
+      <rect x="260" y="43" width="290" height="38" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="405" y="60" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Scholarly TEI P5 Archives</text>
+      <text x="405" y="74" text-anchor="middle" font-size="10" fill="var(--muted)">DraCor · ELTeC · ECCO/Evans-TCP · Perseus · VWWP · Wright</text>
+
+      <rect x="564" y="43" width="212" height="38" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="670" y="60" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Open Literature Mirrors</text>
+      <text x="670" y="74" text-anchor="middle" font-size="10" fill="var(--muted)">English Wikisource · Chawton House</text>
+
+      <rect x="790" y="43" width="162" height="38" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="871" y="60" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Authority Sources</text>
+      <text x="871" y="74" text-anchor="middle" font-size="10" fill="var(--muted)">Wikidata · OL · END · ATCL</text>
+
+      <!-- Arrows Row 1 -> Row 2 -->
+      <line x1="280" y1="92" x2="280" y2="116" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+      <line x1="720" y1="92" x2="720" y2="116" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+
+      <!-- Row 2: Ingest + WEMI Dedup -->
+      <rect x="14" y="118" width="466" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+      <text x="28" y="138" font-size="11" font-weight="700" fill="var(--accent)" letter-spacing="0.04em">2. CLEANING &amp; STRUCTURAL SEGMENTATION</text>
+      <text x="28" y="157" font-size="11" fill="var(--text)">• Strict US Public Domain &amp; open-license gate (CC0 / CC-BY / CC-BY-SA)</text>
+      <text x="28" y="174" font-size="11" fill="var(--text)">• Strips legal boilerplate; separates frontmatter / bodymatter / backmatter</text>
+      <text x="28" y="191" font-size="11" fill="var(--text)">• Hierarchical Act/Scene &amp; Part/Chapter titles + 64-hash MinHash shingling</text>
+
+      <rect x="498" y="118" width="468" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+      <text x="512" y="138" font-size="11" font-weight="700" fill="var(--accent)" letter-spacing="0.04em">3. WEMI WORK DEDUPLICATION &amp; ENRICHMENT</text>
+      <text x="512" y="157" font-size="11" fill="var(--text)">• 4-tier WorkAligner merges duplicate editions into one canonical Work</text>
+      <text x="512" y="174" font-size="11" fill="var(--text)">• Promotes gold_tei &amp; complete editions over split volumes</text>
+      <text x="512" y="191" font-size="11" fill="var(--text)">• Provenance-tracked pub dates, Wikipedia bibliographies &amp; fiction classifier</text>
+
+      <line x1="480" y1="164" x2="496" y2="164" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+
+      <!-- Arrows Row 2 -> Row 3 -->
+      <line x1="250" y1="210" x2="250" y2="234" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+      <line x1="730" y1="210" x2="730" y2="234" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+
+      <!-- Row 3: Computational Analysis Layers -->
+      <rect x="14" y="236" width="466" height="98" rx="8" fill="var(--badge-bg)" stroke="var(--accent)" stroke-width="1.3"/>
+      <text x="28" y="256" font-size="11" font-weight="700" fill="var(--badge-text)" letter-spacing="0.04em">4A. SPACY LINGUISTIC ANNOTATION (en_core_web_lg)</text>
+      <text x="28" y="275" font-size="11" fill="var(--text)">• Full pipeline: tokenization, lemmas, UPOS/PTB POS tags, morphology</text>
+      <text x="28" y="292" font-size="11" fill="var(--text)">• Syntactic dependency parses &amp; Named Entity Recognition (NER)</text>
+      <text x="28" y="309" font-size="11" fill="var(--text)">• 15,660+ works · 1.60B tokens · 56.9M entities in versioned Parquet</text>
+      <text x="28" y="325" font-size="10" fill="var(--muted)">Byte-exact character offsets aligned to bodymatter/chapter segments</text>
+
+      <rect x="498" y="236" width="468" height="98" rx="8" fill="var(--badge-bg)" stroke="var(--accent)" stroke-width="1.3"/>
+      <text x="512" y="256" font-size="11" font-weight="700" fill="var(--badge-text)" letter-spacing="0.04em">4B. NEURAL EMBEDDINGS &amp; LITERARY MAPS</text>
+      <text x="512" y="275" font-size="11" fill="var(--text)">• Qwen3-Embedding-0.6B over bodymatter chunks (63,317+ works, 1024d)</text>
+      <text x="512" y="292" font-size="11" fill="var(--text)">• Compact int8 CDBE k-NN index for instant "Similar Works" discovery</text>
+      <text x="512" y="309" font-size="11" fill="var(--text)">• Dedicated UMAP + PaCMAP 2D maps for every featured subcorpus</text>
+      <text x="512" y="325" font-size="10" fill="var(--muted)">Cross-checked with MinHash to audit near-duplicate Works &amp; translations</text>
+
+      <!-- Arrows Row 3 -> Row 4 -->
+      <line x1="250" y1="334" x2="250" y2="358" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+      <line x1="730" y1="334" x2="730" y2="358" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+
+      <!-- Row 4: Immutable Snapshot + Serving -->
+      <rect x="14" y="360" width="466" height="124" rx="8" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+      <text x="28" y="380" font-size="11" font-weight="700" fill="var(--accent)" letter-spacing="0.04em">5. IMMUTABLE SHA-256 SNAPSHOT STORAGE</text>
+      <rect x="28" y="390" width="212" height="36" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="134" y="406" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">SQLite + FTS5</text>
+      <text x="134" y="420" text-anchor="middle" font-size="9.5" fill="var(--muted)">meta.sqlite + index.sqlite (BM25/KWIC)</text>
+
+      <rect x="252" y="390" width="214" height="36" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="359" y="406" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">Oxigraph RDF Store</text>
+      <text x="359" y="420" text-anchor="middle" font-size="9.5" fill="var(--muted)">22.9M+ LRM/BIBFRAME quads</text>
+
+      <rect x="28" y="434" width="212" height="36" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="134" y="450" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">Zstd Blob Store</text>
+      <text x="134" y="464" text-anchor="middle" font-size="9.5" fill="var(--muted)">Raw · HTML5 · Plain Text · TEI · JSON</text>
+
+      <rect x="252" y="434" width="214" height="36" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="359" y="450" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">Parquet &amp; Map Artifacts</text>
+      <text x="359" y="464" text-anchor="middle" font-size="9.5" fill="var(--muted)">works · tokens · entities · maps/*.zst</text>
+
+      <line x1="480" y1="422" x2="496" y2="422" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+
+      <rect x="498" y="360" width="468" height="124" rx="8" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+      <text x="512" y="380" font-size="11" font-weight="700" fill="var(--accent)" letter-spacing="0.04em">6. RUST SERVING STACK &amp; RESEARCH INTERFACES</text>
+      <text x="512" y="402" font-size="11" fill="var(--text)">• Axum REST API (/api/v1/*) + OpenAPI 3.1 (/docs) + Schema.org JSON-LD</text>
+      <text x="512" y="420" font-size="11" fill="var(--text)">• Sandboxed SPARQL endpoint (/sparql) + KWIC concordance search</text>
+      <text x="512" y="438" font-size="11" fill="var(--text)">• Interactive UMAP/PaCMAP Literary Map &amp; Subcorpus Builder</text>
+      <text x="512" y="456" font-size="11" fill="var(--text)">• corpus-cli &amp; Nushell plugin · ORCID/GitHub researcher API keys</text>
+      <text x="512" y="474" font-size="10" fill="var(--muted)">Deployed via NixOS + Caddy + Anubis PoW + CrowdSec (zero-downtime reload)</text>
+    </svg>
+  </div>
+</section>
+
+<section class="grid-2 mt-2">
+  <div class="card">
+    <h2>Computational Analysis Layers</h2>
+    <ul>
+      <li><strong>Deduplicating &amp; Merging Works (5-Tier WEMI Alignment + Embedding Audit):</strong> When the same literary work appears across Project Gutenberg, DraCor, ELTeC, Wikisource, and Chawton House, our 4-tier <code>WorkAligner</code> reconciles editions via Wikidata QID, normalized author + title, 64-hash MinHash LSH shingling, and unique-title matching—merging manifestations under a single canonical Work and promoting scholarly <code>gold_tei</code> and complete editions over split volumes. A 5th post-hoc tier scans all 63k+ <code>Qwen3</code> embeddings (~2B pairs) cross-checked with MinHash Jaccard and bibliographic guardrails to catch UK/US re-titled editions, revised proofreadings, and cross-language translations while rejecting multi-volume siblings (<a href="https://github.com/JonathanReeve/corpus-db/blob/main/docs/deduplication-and-work-merging.md" target="_blank" rel="noopener">full deduplication methodology &rarr;</a>).</li>
+      <li><strong>Full-Pipeline SpaCy Linguistic Annotations:</strong> Over 15,660 English literary works (1.60 billion tokens, 56.9 million named entities) are annotated with reproducible <code>en_core_web_lg</code> pipelines—recording lemmas, UPOS and Penn Treebank part-of-speech tags, morphological features, syntactic dependency parses, and Named Entity Recognition (NER) in content-addressed Apache Parquet tables with byte-exact character offsets back to canonical segments.</li>
+      <li><strong>Neural Text Embeddings &amp; Interactive Maps:</strong> Long-context <code>Qwen3-Embedding-0.6B</code> vectors computed over clean bodymatter (63,317+ works) power instant nearest-neighbor discovery, dedicated <a href="/map">UMAP &amp; PaCMAP literary maps</a> for every <a href="/subcorpora">featured subcorpus</a>, and cosine-similarity duplicate auditing.</li>
+      <li><strong>Lexical &amp; Stylometric Fiction Classifier (<code>classify_fiction.py</code>):</strong> Because catalog subject headings alone let literary criticism, biographies, and reference guides leak into fiction queries, Corpus-DB runs an author-grouped 5-fold cross-validated L2-regularized logistic regression over 3,000 log-TF-IDF non-proper-noun words plus 12 structural/stylometric features (quotation &amp; dialogue-verb density, 1st/2nd/3rd-person pronouns, digits, citation brackets, mean word length, short-paragraph ratio, line breaks, and dramatic speaker lines) sampled from interior bodymatter across 55,866 English works—storing <code>fiction_prob</code> and conservative <code>ml_form</code> labels while protecting explicitly verified novels. Every enriched publication date also records its exact provenance (Wikidata, Open Library, Wikipedia bibliographies, Early Novels Database, ATCL v14, Oxford OAI-PMH, or frontmatter copyright).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>How Corpus-DB v2 Models Texts</h2>
+    <ul>
+      <li><strong>Dual-Layer Archival Preservation:</strong> Original source markup is preserved alongside boilerplate-stripped semantic HTML5, clean plain text, and structural chapter/paratext JSON.</li>
+      <li><strong>Paratext Separated, Never Deleted:</strong> Legal headers and footers are stripped, while prefaces, dedications, tables of contents, epilogues, and footnotes are isolated as <code>frontmatter</code> and <code>backmatter</code>—ensuring embeddings, SpaCy parses, and stylometric profiles measure the work itself.</li>
+      <li><strong>WEMI Bibliographic Graph:</strong> Works, Expressions, and Manifestations are modeled in LRM/BIBFRAME RDF across named provenance graphs, queryable via <a href="/sparql">SPARQL</a>, <a href="/docs">REST</a>, and bulk Apache Parquet exports.</li>
+      <li><strong>Open Scholarship, Anti-LLM-Scraping:</strong> Metadata, facets, charts, literary maps, and KWIC concordance snippets are open to all; full-text downloads, raw TEI XML, and SPARQL use free ORCID/GitHub researcher keys with fair daily download budgets.</li>
+    </ul>
+    <div class="flex-row mt-2">
+      <a class="btn" href="/browse">Open Subcorpus Builder</a>
+      <a class="btn btn-secondary" href="/map">Explore Literary Map</a>
+      <a class="btn btn-secondary" href="/stats">Corpus Stats</a>
+    </div>
+  </div>
+</section>
+
 <section class="grid-2 mt-2">
   <div class="card">
     <h2>Project History, Publications &amp; Awards</h2>
     <ul class="timeline">
       <li>
         <div class="timeline-date">2026 — Corpus-DB v2</div>
-        <strong>Pure Rust + NixOS Architecture &amp; Multi-Source TEI P5</strong><br/>
+        <strong>Pure Rust + NixOS Architecture, Multi-Source TEI P5, SpaCy &amp; Embeddings</strong><br/>
         Rebuilt around immutable versioned snapshots combining Oxigraph (LRM/BIBFRAME WEMI RDF quads),
         SQLite + FTS5 BM25/KWIC search, content-addressed zstd text blobs, Apache Parquet bulk exports,
-        Qwen3 semantic embeddings &amp; UMAP corpus maps, Wikidata &amp; Open Library enrichment,
-        scholarly TEI P5 XML ingestion across open corpora (including DraCor and ELTeC, among others),
+        full-pipeline SpaCy linguistic annotations (POS, lemmas, dependencies, NER), Qwen3 semantic embeddings
+        &amp; per-subcorpus UMAP/PaCMAP literary maps, multi-source bibliographic enrichment, 65 integrated sources
+        (Project Gutenberg, DraCor, ELTeC, ECCO/Evans-TCP, Chawton House, English Wikisource, Perseus, VWWP, Wright),
         and researcher-friendly ORCID/GitHub API keys.
       </li>
       <li>
@@ -85,34 +221,21 @@
   </div>
 
   <div class="card">
-    <h2>How Corpus-DB v2 Models Texts</h2>
-    <ul>
-      <li><strong>Dual-Layer Archival Preservation:</strong> Original source markup is preserved alongside boilerplate-stripped semantic HTML5, clean plain text, and structural chapter/paratext JSON.</li>
-      <li><strong>Paratext Separated, Never Deleted:</strong> Legal headers and footers are stripped, while prefaces, dedications, tables of contents, epilogues, and footnotes are isolated as <code>frontmatter</code> and <code>backmatter</code>.</li>
-      <li><strong>WEMI Bibliographic Graph:</strong> Works, Expressions, and Manifestations are modeled in LRM/BIBFRAME RDF across named provenance graphs (Project Gutenberg, Wikidata, Open Library, and scholarly TEI repositories), automatically promoting verified TEI P5 editions and complete canonical texts over split volumes.</li>
-      <li><strong>Open Scholarship, Anti-LLM-Scraping:</strong> Metadata, facets, charts, and KWIC concordance snippets are open to all; full-text downloads, raw TEI XML, and SPARQL use free ORCID/GitHub researcher keys with fair daily download budgets.</li>
+    <h2>Integrated Text Sources &amp; Scholarly Archives</h2>
+    <p class="muted">
+      Every manifestation records its exact upstream source, commit SHA or record identifier, and SPDX license.
+      Where a scholarly TEI P5 edition matches an existing Project Gutenberg Work, both manifestations stay linked
+      under the same canonical Work while the TEI edition is promoted to <code>gold_tei</code>.
+    </p>
+    <ul class="mt-1">
+      <li><strong>Project Gutenberg:</strong> US Public Domain literary corpus (HTML5 / Distributed Proofreaders &amp; plain text), cleaned of license boilerplate and structurally segmented into frontmatter, chapters, and backmatter.</li>
+      <li><strong>DraCor — Drama Corpora Project</strong> (<a href="https://dracor.org/" target="_blank" rel="noopener">dracor.org</a>): 18 European, American, and classical TEI P5 drama corpora with hierarchical acts, scenes, speeches, and embedded Wikidata QIDs.</li>
+      <li><strong>COST ELTeC — European Literary Text Collection</strong> (<a href="https://distantreading.net/eltec/" target="_blank" rel="noopener">COST-ELTeC</a>): Curated 19th-century European TEI P5 novel collections across 16+ languages.</li>
+      <li><strong>ECCO-TCP &amp; Evans-TCP:</strong> Over 7,400 eighteenth-century British and early American TEI P5 texts enriched via Oxford LLDS OAI-PMH.</li>
+      <li><strong>Chawton House <em>Novels Online</em> &amp; English Wikisource:</strong> Proofread early women's novels (1700–1830) and 1,785+ multi-genre public-domain novels, novellas, plays, short story collections, and poetry collections converted to TEI P5.</li>
+      <li><strong>VWWP, Wright, Perseus, First1KGreek &amp; Open Editions:</strong> Victorian Women Writers Project, Wright American Fiction, classical Greek/Latin TEI archives, Walt Whitman Archive, and <a href="https://github.com/open-editions" target="_blank" rel="noopener">Open Editions</a>.</li>
+      <li><strong>Authority &amp; Bibliographic Enrichment:</strong> Linked metadata, original publication dates, genres, settings, and biographical data reconciled from <strong>Wikidata</strong>, <strong>Open Library</strong>, Wikipedia author bibliographies, <strong>Early Novels Database (END)</strong>, and <strong>At the Circulating Library (ATCL v14.0)</strong>.</li>
     </ul>
-    <div class="flex-row mt-2">
-      <a class="btn" href="/browse">Open Subcorpus Builder</a>
-      <a class="btn btn-secondary" href="/stats">Explore Stats</a>
-    </div>
   </div>
-</section>
-
-<section class="card mt-2">
-  <h2>Integrated Text Sources &amp; Scholarly TEI P5 Archives</h2>
-  <p class="muted">
-    Every manifestation records its exact upstream source, commit SHA or record identifier, and SPDX license.
-    Where a scholarly TEI P5 edition matches an existing Project Gutenberg Work (via Wikidata QID or normalized
-    author/title alignment), both manifestations stay linked under the same canonical Work while the TEI edition is
-    promoted to <code>gold_tei</code>.
-  </p>
-  <ul class="mt-1">
-    <li><strong>Project Gutenberg:</strong> US Public Domain literary corpus (HTML5 / Distributed Proofreaders &amp; plain text), cleaned of license boilerplate and structurally segmented into frontmatter, chapters, and backmatter.</li>
-    <li><strong>DraCor — Drama Corpora Project</strong> (<a href="https://dracor.org/" target="_blank" rel="noopener">dracor.org</a>): 18 European, American, and classical TEI P5 drama corpora with structured acts, scenes, speeches, and embedded Wikidata QIDs.</li>
-    <li><strong>COST ELTeC — European Literary Text Collection</strong> (<a href="https://distantreading.net/eltec/" target="_blank" rel="noopener">COST-ELTeC</a>): Curated 19th-century European TEI P5 novel collections across English, French, German, Spanish, Italian, and Portuguese.</li>
-    <li><strong>Open Editions &amp; Scholarly TEI Archives:</strong> Commit-pinned TEI P5 editions from <a href="https://github.com/open-editions" target="_blank" rel="noopener">Open Editions</a> and other open digital humanities scholarly archives, preserving full upstream attribution, Git commit hashes, and license metadata.</li>
-    <li><strong>Authority &amp; Bibliographic Enrichment:</strong> Linked metadata, original publication dates, genres, settings, and biographical data reconciled from <strong>Wikidata</strong>, <strong>Open Library</strong>, Wikipedia author bibliographies, and corpus-internal literary reference works.</li>
-  </ul>
 </section>
 {% endblock %}

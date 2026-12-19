@@ -11,7 +11,9 @@
     <span class="badge {% if summary.kind == "curated" %}badge-ok{% endif %}">{{ summary.kind }}</span>
   </div>
   <p class="lead mt-1">{{ summary.subtitle }}</p>
-  <p class="muted" style="font-size:0.93rem;"><strong>Provenance &amp; Selection:</strong> {{ summary.provenance }}</p>
+  {% for para in summary.provenance.split("\n\n") %}
+  <p class="muted" style="font-size:0.93rem;">{% if loop.first %}<strong>Provenance &amp; Selection:</strong> {% endif %}{{ para }}</p>
+  {% endfor %}
   <div class="mt-1" style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center;">
     <a class="btn" href="{{ browse_href }}">Open in Subcorpus Builder</a>
     {% if has_map %}

@@ -23,8 +23,8 @@ pub use tei::{
     resolve_tei_license,
 };
 pub use tei_ingest::{
-    TeiIngestManifest, TeiIngestOptions, TeiIngestReport, TeiManifestEntry, ingest_tei_manifest,
-    ingest_tei_manifest_with_options,
+    ResegmentReport, TeiIngestManifest, TeiIngestOptions, TeiIngestReport, TeiManifestEntry,
+    ingest_tei_manifest, ingest_tei_manifest_with_options, resegment_tei_manifestations,
 };
 
 #[cfg(test)]
@@ -620,5 +620,75 @@ mod tests {
         wd.enrich_work_record(&bad_rec, "53685", &mut work);
         assert_eq!(work.original_pub_year, None);
         assert_eq!(work.openlibrary_key.as_deref(), Some("/works/OL2458892W"));
+    }
+
+    #[test]
+    fn tei_nested_act_scene_and_part_chapter_preserve_hierarchical_titles() {
+        let dracor_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xml:lang="en">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Test Drama</title><author>William Shakespeare</author></titleStmt>
+      <publicationStmt><availability status="free"><licence target="https://creativecommons.org/publicdomain/zero/1.0/">CC0</licence></availability></publicationStmt>
+      <sourceDesc><bibl><date when="1600">1600</date></bibl></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="act" n="1">
+        <head>ACT 1</head>
+        <div type="scene" n="1">
+          <head>Scene 1</head>
+          <sp><speaker>THESEUS</speaker><p>Now, fair Hippolyta, our nuptial hour draws on apace.</p></sp>
+        </div>
+        <div type="scene" n="2">
+          <head>Scene 2</head>
+          <sp><speaker>QUINCE</speaker><p>Is all our company here?</p></sp>
+        </div>
+      </div>
+      <div type="act" n="2">
+        <head>THE PLAY TITLE</head>
+        <head>ACTVS 2.</head>
+        <div type="scene" n="1">
+          <head>SCENA 1.</head>
+          <sp><speaker>PUCK</speaker><p>How now, spirit! whither wander you?</p></sp>
+        </div>
+        <div type="scene" n="2">
+          <head>ACTVS 2. SCENA 2.</head>
+          <sp><speaker>TITANIA</speaker><p>Come, now a roundel and a fairy song.</p></sp>
+        </div>
+      </div>
+      <div type="act" n="3">
+        <div type="scene" n="1">
+          <sp><speaker>BOTTOM</speaker><p>Are we all met?</p></sp>
+        </div>
+      </div>
+    </body>
+  </text>
+</TEI>"#;
+
+        let prov = TeiProvenanceOverrides {
+            source_id: "dracor-shake".to_string(),
+            source_record_id: "test-drama".to_string(),
+            default_license_spdx: Some("CC0-1.0".to_string()),
+            ..Default::default()
+        };
+        let parsed = parse_tei_p5(dracor_xml, &prov).expect("parse DraCor");
+        let titles: Vec<Option<&str>> = parsed
+            .extracted
+            .segments
+            .iter()
+            .map(|s| s.title.as_deref())
+            .collect();
+        assert_eq!(
+            titles,
+            vec![
+                Some("ACT 1, Scene 1"),
+                Some("ACT 1, Scene 2"),
+                Some("ACTVS 2., SCENA 1."),
+                Some("ACTVS 2. SCENA 2."),
+                Some("Act 3, Scene 1"),
+            ]
+        );
     }
 }
