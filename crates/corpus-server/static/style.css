@@ -534,3 +534,107 @@ tr.manifestation-row.active-row {
   border-radius: 6px;
   font-size: 0.9rem;
 }
+
+/* Rendered Jupyter notebook showcase (/examples/{slug}) */
+.nb-toolbar {
+  position: sticky;
+  top: 4.1rem;
+  z-index: 10;
+}
+.nb-container {
+  padding: 1.75rem 2rem;
+}
+.nb-article {
+  max-width: 960px;
+  margin: 0 auto;
+}
+.nb-markdown h1 {
+  font-family: Georgia, serif;
+  font-size: 1.95rem;
+  line-height: 1.25;
+  margin-top: 0;
+}
+.nb-markdown h2 {
+  font-family: Georgia, serif;
+  font-size: 1.4rem;
+  margin-top: 2rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.35rem;
+}
+.nb-markdown blockquote {
+  margin: 1rem 0;
+  padding: 0.7rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-alt);
+  border-radius: 0 6px 6px 0;
+}
+.nb-cell {
+  margin: 1.25rem 0;
+}
+.nb-code-wrap {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+}
+.nb-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.38rem 0.75rem;
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+.nb-code-wrap .code-block {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+.nb-figure {
+  margin: 1.1rem 0;
+  text-align: center;
+}
+.nb-figure img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+.nb-stdout {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.84rem;
+  overflow-x: auto;
+}
+.nb-html-out {
+  overflow-x: auto;
+  margin: 0.85rem 0;
+}
+.nb-html-out table.dataframe {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.nb-html-out table.dataframe th,
+.nb-html-out table.dataframe td {
+  padding: 0.42rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.nb-html-out table.dataframe thead th {
+  background: var(--surface-alt);
+  font-weight: 600;
+}
+.example-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}

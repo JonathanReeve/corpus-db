@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — Examples — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<div class="nb-toolbar card">
+  <div class="flex-row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+    <div>
+      <a href="/examples" style="font-size:0.9rem;">&larr; All Examples</a>
+      <span class="muted" style="margin:0 0.45rem;">&middot;</span>
+      <span class="muted" style="font-size:0.88rem;">{{ corpus_note }}</span>
+    </div>
+    <div class="flex-row" style="gap:0.5rem; flex-wrap:wrap;">
+      <a class="btn" href="{{ colab_url }}" target="_blank" rel="noopener">Open in Google Colab &#8599;</a>
+      <a class="btn btn-secondary" href="{{ binder_url }}" target="_blank" rel="noopener">Launch in Binder &#8599;</a>
+      <a class="btn btn-secondary" href="/examples/{{ slug }}.ipynb">Download .ipynb</a>
+      <a class="btn btn-secondary" href="{{ github_url }}" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-2 nb-container">
+  {{ body_html|safe }}
+</div>
+{% endblock %}

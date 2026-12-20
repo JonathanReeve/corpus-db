@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Examples &amp; Case Studies — Corpus-DB v2{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Computational Literary Analysis Examples</h1>
+  <p class="lead">
+    Reproducible Jupyter notebooks using Corpus-DB v2 texts, TEI P5 markup, and pre-computed linguistic &amp; stylometric layers
+    to investigate real questions in literary studies. Read the full illustrated essay below or launch any notebook interactively
+    in <strong>Google Colab</strong> or <strong>MyBinder</strong>.
+  </p>
+</section>
+
+<section>
+  <h2>Featured Corpus-DB v2 Case Studies</h2>
+  <div class="grid-2 mt-1">
+    {% for ex in examples %}
+    <article class="card example-card">
+      <div class="flex-row" style="justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+        <div>
+          {% if ex.published %}
+            <span class="badge badge-ok">{{ ex.reading_time }}</span>
+          {% else %}
+            <span class="badge badge-warn">In Progress</span>
+          {% endif %}
+        </div>
+        <span class="muted" style="font-size:0.82rem;">{{ ex.corpus_note }}</span>
+      </div>
+      <h3 style="margin:0.65rem 0 0.35rem;">
+        {% if ex.published %}
+          <a href="/examples/{{ ex.slug }}">{{ ex.title }}</a>
+        {% else %}
+          {{ ex.title }}
+        {% endif %}
+      </h3>
+      <p style="font-size:0.94rem; margin:0 0 0.6rem;"><strong>{{ ex.subtitle }}</strong></p>
+      <p class="muted" style="font-size:0.88rem; margin:0 0 0.85rem;">{{ ex.summary }}</p>
+      <div class="pills" style="margin-bottom:0.9rem;">
+        {% for m in ex.methods %}
+        <span class="pill">{{ m }}</span>
+        {% endfor %}
+      </div>
+      {% if ex.published %}
+      <div class="flex-row" style="gap:0.55rem; flex-wrap:wrap;">
+        <a class="btn" href="/examples/{{ ex.slug }}">Read Essay &amp; Charts &rarr;</a>
+        <a class="btn btn-secondary" href="{{ ex.colab_url() }}" target="_blank" rel="noopener">Open in Colab</a>
+        <a class="btn btn-secondary" href="/examples/{{ ex.slug }}.ipynb">Download .ipynb</a>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card mt-2">
+  <h2>Corpus-DB v1 Archive Examples</h2>
+  <p class="muted">
+    The original Corpus-DB v1 tutorial and classroom notebooks are archived on the
+    <a href="https://github.com/JonathanReeve/corpus-db/tree/v1/examples" target="_blank" rel="noopener"><code>v1</code> branch on GitHub</a>.
+    They remain great inspiration for computational literary projects (note that API URLs in v1 notebooks reflect the legacy v1 schema).
+  </p>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Notebook</th>
+          <th>Description</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v1 in v1_examples %}
+        <tr>
+          <td>
+            <a href="{{ v1.github_url }}" target="_blank" rel="noopener"><strong>{{ v1.title }}</strong></a>
+            <div class="muted" style="font-size:0.8rem;"><code>{{ v1.filename }}</code></div>
+          </td>
+          <td style="font-size:0.9rem;">{{ v1.description }}</td>
+          <td style="white-space:nowrap;">
+            <a href="{{ v1.github_url }}" target="_blank" rel="noopener">GitHub</a> &middot;
+            <a href="{{ v1.colab_url }}" target="_blank" rel="noopener">Colab</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

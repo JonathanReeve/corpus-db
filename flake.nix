@@ -46,7 +46,7 @@
           sqlFilter = path: _type: builtins.match ".*\\.sql$" path != null;
           assetFilter =
             path: _type:
-            builtins.match ".*\\.(html|css|js|svg|txt|rdf|json|jsonl|ndjson|tsv|gz)$" path != null;
+            builtins.match ".*\\.(html|css|js|svg|txt|rdf|json|jsonl|ndjson|tsv|gz|ipynb)$" path != null;
           src = lib.cleanSourceWith {
             src = ./.;
             filter =
@@ -195,6 +195,30 @@
                     stylo
                   ];
                 })
+              ];
+            };
+
+            # Reproducible Python/Jupyter environment for executing & exporting corpus-db.org/examples notebooks
+            examples = pkgs.mkShell {
+              packages = [
+                (pkgs.python3.withPackages (
+                  ps: with ps; [
+                    ipykernel
+                    nbformat
+                    nbconvert
+                    matplotlib
+                    pandas
+                    numpy
+                    scipy
+                    scikit-learn
+                    pyarrow
+                    zstandard
+                    wordcloud
+                    requests
+                    lxml
+                    pygments
+                  ]
+                ))
               ];
             };
           };

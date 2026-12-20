@@ -5,6 +5,7 @@ pub mod api;
 pub mod auth;
 pub mod config;
 pub mod error;
+pub mod examples;
 pub mod oauth;
 pub mod ratelimit;
 pub mod sparql;
@@ -42,6 +43,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/stats", get(web::stats_page))
         .route("/subcorpora", get(web::subcorpora_page))
         .route("/subcorpora/{slug}", get(web::subcorpus_page))
+        .route("/examples", get(web::examples_page))
+        .route("/examples/{slug}", get(web::example_page))
         .route("/map", get(web::map_page))
         .route("/search", get(web::search_page))
         .route("/partials/search", get(web::partial_search))

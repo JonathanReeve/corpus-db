@@ -11,6 +11,9 @@ use serde::Deserialize;
 
 use crate::auth::{ApiKeyRecord, DailyUsage, UserRecord};
 use crate::error::ApiError;
+use crate::examples::{
+    ExampleStudy, V1_ARCHIVE_EXAMPLES, V1ExampleLink, V2_EXAMPLES, find_example,
+};
 use crate::oauth::current_session_user;
 use crate::state::AppState;
 
@@ -276,6 +279,25 @@ struct WorkTemplate {
 #[derive(Template)]
 #[template(path = "sparql.html")]
 struct SparqlTemplate;
+
+#[derive(Template)]
+#[template(path = "examples.html")]
+struct ExamplesTemplate {
+    examples: &'static [ExampleStudy],
+    v1_examples: &'static [V1ExampleLink],
+}
+
+#[derive(Template)]
+#[template(path = "example.html")]
+struct ExampleTemplate {
+    slug: &'static str,
+    title: &'static str,
+    corpus_note: &'static str,
+    colab_url: String,
+    binder_url: String,
+    github_url: String,
+    body_html: &'static str,
+}
 
 #[derive(Template)]
 #[template(path = "account.html")]
@@ -1012,6 +1034,52 @@ fn format_pub_year_provenance(raw: &str) -> (&'static str, Option<PillView>) {
 
 pub async fn sparql_page() -> Result<Html<String>, ApiError> {
     render_template(SparqlTemplate)
+}
+
+pub async fn examples_page() -> Result<Html<String>, ApiError> {
+    render_template(ExamplesTemplate {
+        examples: V2_EXAMPLES,
+        v1_examples: V1_ARCHIVE_EXAMPLES,
+    })
+}
+
+pub async fn example_page(Path(slug): Path<String>) -> Result<Response, ApiError> {
+    if let Some(stem) = slug.strip_suffix(".ipynb") {
+        let ex = find_example(stem)
+            .ok_or_else(|| ApiError::not_found(format!("example notebook `{stem}` not found")))?;
+        let nb = ex.notebook_json.ok_or_else(|| {
+            ApiError::not_found(format!("notebook source not available for `{stem}`"))
+        })?;
+        let disp = format!("attachment; filename=\"{stem}.ipynb\"");
+        return Ok((
+            StatusCode::OK,
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "application/x-ipynb+json; charset=utf-8".to_string(),
+                ),
+                (header::CONTENT_DISPOSITION, disp),
+            ],
+            nb,
+        )
+            .into_response());
+    }
+
+    let ex = find_example(&slug)
+        .ok_or_else(|| ApiError::not_found(format!("example `{slug}` not found")))?;
+    let body_html = ex
+        .body_html
+        .ok_or_else(|| ApiError::not_found(format!("rendered HTML not available for `{slug}`")))?;
+    let html = render_template(ExampleTemplate {
+        slug: ex.slug,
+        title: ex.title,
+        corpus_note: ex.corpus_note,
+        colab_url: ex.colab_url(),
+        binder_url: ex.binder_url(),
+        github_url: ex.github_url(),
+        body_html,
+    })?;
+    Ok(html.into_response())
 }
 
 pub async fn account_page(
