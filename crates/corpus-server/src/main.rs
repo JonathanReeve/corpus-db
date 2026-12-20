@@ -66,6 +66,9 @@ struct Cli {
     #[arg(long, env = "CORPUS_DEV_AUTH", default_value_t = false)]
     dev_auth: bool,
 
+    #[arg(long, env = "CORPUS_ENABLE_EXAMPLES", default_value_t = false)]
+    enable_examples: bool,
+
     #[arg(long, env = "CORPUS_LOG_JSON", default_value_t = false)]
     log_json: bool,
 }
@@ -122,6 +125,7 @@ async fn main() -> Result<()> {
         sparql_max_concurrency: 4,
         default_daily_download_limit: cli.daily_limit,
         dev_auth_enabled: cli.dev_auth,
+        enable_examples: cli.enable_examples,
     };
 
     serve(cfg).await

@@ -21,6 +21,8 @@ pub struct ServerConfig {
     pub default_daily_download_limit: i64,
     /// Only enable in local dev/test environments to permit mock login without external OAuth providers.
     pub dev_auth_enabled: bool,
+    /// Only expose /examples pages when explicitly enabled (local review until examples are finalized).
+    pub enable_examples: bool,
 }
 
 impl ServerConfig {
@@ -42,6 +44,7 @@ impl ServerConfig {
             sparql_max_concurrency: 4,
             default_daily_download_limit: 1000,
             dev_auth_enabled: true,
+            enable_examples: true,
         }
     }
 }

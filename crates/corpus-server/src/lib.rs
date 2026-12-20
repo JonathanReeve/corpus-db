@@ -36,15 +36,13 @@ pub fn build_router(state: AppState) -> Router {
     let tdm_header = HeaderName::from_static("tdm-reservation");
     let tdm_value = HeaderValue::from_static("1");
 
-    Router::new()
+    let mut router = Router::new()
         // Public Web UI (Askama + HTMX)
         .route("/", get(web::home_page))
         .route("/about", get(web::about_page))
         .route("/stats", get(web::stats_page))
         .route("/subcorpora", get(web::subcorpora_page))
         .route("/subcorpora/{slug}", get(web::subcorpus_page))
-        .route("/examples", get(web::examples_page))
-        .route("/examples/{slug}", get(web::example_page))
         .route("/map", get(web::map_page))
         .route("/search", get(web::search_page))
         .route("/partials/search", get(web::partial_search))
@@ -136,7 +134,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/stats/charts", get(api::get_stats_charts))
         .route("/api/v1/sparql", post(api::post_sparql))
         .route("/api/v1/exports", get(api::list_exports))
-        .route("/api/v1/exports/{filename}", get(api::download_export))
+        .route("/api/v1/exports/{filename}", get(api::download_export));
+
+    if state.config.enable_examples {
+        router = router
+            .route("/examples", get(web::examples_page))
+            .route("/examples/{slug}", get(web::example_page));
+    }
+
+    router
         .layer(SetResponseHeaderLayer::overriding(tdm_header, tdm_value))
         .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())
