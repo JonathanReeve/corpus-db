@@ -177,17 +177,18 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797485490,
-        "narHash": "sha256-IvINk4C/txtZ/o9Cou94VSwWxHXLsFkBeHWKICjNaYs=",
-        "ref": "refs/heads/next",
-        "rev": "cebd96d9ec8264b8b839f53986e06de28d7c46c0",
-        "revCount": 176,
-        "type": "git",
-        "url": "file:///home/jon/Programaroj/macro-etym"
+        "lastModified": 1797800047,
+        "narHash": "sha256-pp+PgakZBfJD7rNIQ2vnDB2bqi2Mb514wCFV1SbJ4iQ=",
+        "owner": "JonathanReeve",
+        "repo": "macro-etym",
+        "rev": "61c4361041d6a32de5b1d5f3214955851b8ff774",
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "file:///home/jon/Programaroj/macro-etym"
+        "owner": "JonathanReeve",
+        "ref": "main",
+        "repo": "macro-etym",
+        "type": "github"
       }
     },
     "nixpkgs": {

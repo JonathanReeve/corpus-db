@@ -13,9 +13,7 @@
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Local git flake input for now; switch to "github:JonathanReeve/macro-etym/next"
-    # once pushed to GitHub (required for GitHub Actions CI).
-    macro-etym.url = "git+file:///home/jon/Programaroj/macro-etym";
+    macro-etym.url = "github:JonathanReeve/macro-etym/main";
   };
 
   outputs =

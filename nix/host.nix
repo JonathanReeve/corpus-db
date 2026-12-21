@@ -188,9 +188,19 @@ in
             }
 
             header {
+              TDM-Reservation "1"
               X-Content-Type-Options "nosniff"
               X-Frame-Options "SAMEORIGIN"
               Referrer-Policy "strict-origin-when-cross-origin"
+            }
+
+            # Serve robots.txt and sitemap.xml directly from the packaged static assets
+            @static_seo {
+              path /robots.txt /sitemap.xml
+            }
+            handle @static_seo {
+              root * ${macroetymPkg}/share/macroetym
+              file_server
             }
 
             @probes {
