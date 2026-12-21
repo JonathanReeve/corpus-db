@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Execute Jupyter notebooks in examples/ and export clean theme-aware HTML fragments
-for crates/corpus-server/static/examples/<slug>.html.
+"""Execute Jupyter notebooks in examples/ and export clean, theme-aware HTML fragments
+with Pygments syntax highlighting and interactive Plotly charts for
+crates/corpus-server/static/examples/<slug>.html.
 
 Usage:
     nix develop .#examples --command python3 tools/build_examples.py
-    nix develop .#examples --command python3 tools/build_examples.py austen-said-speech-and-fid
+    nix develop .#examples --command python3 tools/build_examples.py no-thoroughfare-stylometry
 """
 
 from __future__ import annotations
 
+import base64
 import html
 import json
+import re
 import sys
 from pathlib import Path
 
 import mistune
 import nbformat
+import numpy as np
 from nbconvert.preprocessors import ExecutePreprocessor
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
-from pygments.lexers import PythonLexer, get_lexer_by_name
+from pygments.lexers import PythonLexer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
@@ -29,9 +33,54 @@ _md = mistune.create_markdown(
     escape=False,
     plugins=["table", "strikethrough", "url"],
 )
+_py_lexer = PythonLexer()
+_pyg_fmt = HtmlFormatter(nowrap=True)
+
+_DISPLAY_MATH_RE = re.compile(r"\$\$(.+?)\$\$", flags=re.S)
+_INLINE_MATH_RE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)")
 
 
-def render_output(out: dict) -> str:
+def render_markdown_with_math(source: str) -> str:
+    """Protect LaTeX $$...$$ and $...$ spans from Mistune so underscores/backslashes
+    survive verbatim for KaTeX auto-render."""
+    stash: list[str] = []
+
+    def _stash_display(m: re.Match[str]) -> str:
+        idx = len(stash)
+        stash.append(f"\\[{m.group(1)}\\]")
+        return f"@@MATHBLOCK{idx}@@"
+
+    def _stash_inline(m: re.Match[str]) -> str:
+        idx = len(stash)
+        stash.append(f"\\({m.group(1)}\\)")
+        return f"@@MATHINLINE{idx}@@"
+
+    protected = _DISPLAY_MATH_RE.sub(_stash_display, source)
+    protected = _INLINE_MATH_RE.sub(_stash_inline, protected)
+    rendered = _md(protected)
+    for idx, tex in enumerate(stash):
+        rendered = rendered.replace(f"@@MATHBLOCK{idx}@@", html.escape(tex))
+        rendered = rendered.replace(f"@@MATHINLINE{idx}@@", html.escape(tex))
+    return rendered
+
+
+def _decode_plotly_bdata(obj):
+    """Recursively decode Plotly 6 typed-array dicts ({dtype, bdata}) into plain JSON lists
+    so charts render cleanly across all Plotly.js versions."""
+    if isinstance(obj, dict):
+        if "bdata" in obj and "dtype" in obj and len(obj) <= 3:
+            arr = np.frombuffer(base64.b64decode(obj["bdata"]), dtype=np.dtype(obj["dtype"]))
+            if "shape" in obj:
+                shape = tuple(int(s.strip()) for s in str(obj["shape"]).split(","))
+                arr = arr.reshape(shape)
+            return arr.tolist()
+        return {k: _decode_plotly_bdata(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_decode_plotly_bdata(v) for v in obj]
+    return obj
+
+
+def render_output(out: dict, plot_counter: list[int]) -> str:
     otype = out.get("output_type")
     if otype == "stream":
         text = "".join(out.get("text", ""))
@@ -41,6 +90,24 @@ def render_output(out: dict) -> str:
 
     if otype in ("display_data", "execute_result"):
         data = out.get("data", {})
+        if "application/vnd.plotly.v1+json" in data:
+            plot_counter[0] += 1
+            div_id = f"nb-plotly-{plot_counter[0]}"
+            spec = _decode_plotly_bdata(data["application/vnd.plotly.v1+json"])
+            # Avoid closing </script> inside JSON payloads
+            spec_json = json.dumps(spec, separators=(",", ":")).replace("</", "<\\/")
+            return (
+                f'<div class="nb-plotly-wrap">'
+                f'<div id="{div_id}" class="nb-plotly"></div>'
+                f'<script>(function(){{'
+                f'var spec={spec_json};'
+                f'var layout=Object.assign({{autosize:true}},spec.layout||{{}});'
+                f'var cfg=Object.assign({{responsive:true,displaylogo:false}},spec.config||{{}});'
+                f'function render(){{if(window.Plotly){{Plotly.newPlot("{div_id}",spec.data||[],layout,cfg);}}else{{setTimeout(render,50);}}}}'
+                f'if(document.readyState==="loading"){{document.addEventListener("DOMContentLoaded",render);}}else{{render();}}'
+                f'}})();</script>'
+                f'</div>'
+            )
         if "image/png" in data:
             b64 = "".join(data["image/png"]).strip()
             return (
@@ -70,18 +137,19 @@ def render_output(out: dict) -> str:
 
 def export_notebook_html(nb: nbformat.NotebookNode) -> str:
     parts: list[str] = ['<article class="nb-article">']
+    plot_counter = [0]
     for idx, cell in enumerate(nb.cells):
         ctype = cell.get("cell_type")
         source = "".join(cell.get("source", ""))
         if ctype == "markdown":
             if not source.strip():
                 continue
-            rendered = _md(source)
+            rendered = render_markdown_with_math(source)
             parts.append(f'<section class="nb-markdown">{rendered}</section>')
         elif ctype == "code":
             code_html = ""
             if source.strip():
-                escaped = html.escape(source)
+                highlighted = highlight(source, _py_lexer, _pyg_fmt)
                 exec_cnt = cell.get("execution_count")
                 badge = f"In [{exec_cnt}]" if exec_cnt is not None else f"Code {idx + 1}"
                 code_html = (
@@ -90,11 +158,11 @@ def export_notebook_html(nb: nbformat.NotebookNode) -> str:
                     '<button type="button" class="copy-btn" onclick="event.preventDefault(); copySnippet(this)">Copy</button>'
                     "</summary>"
                     '<div class="code-block">'
-                    f'<pre><code class="language-python">{escaped}</code></pre>'
+                    f'<pre class="pyg"><code class="pyg-code">{highlighted}</code></pre>'
                     "</div>"
                     "</details>"
                 )
-            out_parts = [render_output(o) for o in cell.get("outputs", [])]
+            out_parts = [render_output(o, plot_counter) for o in cell.get("outputs", [])]
             out_html = "\n".join(p for p in out_parts if p)
             if code_html or out_html:
                 parts.append(f'<section class="nb-cell">{code_html}{out_html}</section>')

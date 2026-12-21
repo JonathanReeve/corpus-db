@@ -94,6 +94,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/works/{work_id}/similar", get(api::similar_works))
         .route("/api/v1/subcorpora", get(api::list_subcorpora))
         .route("/api/v1/subcorpora/{slug}", get(api::get_subcorpus))
+        .route("/api/v1/subcorpora/{slug}/geo", get(api::get_subcorpus_geo))
         .route("/api/v1/map/subsets", get(api::list_map_subsets))
         .route("/api/v1/map/points", get(api::get_map_points))
         .route("/api/v1/manifestations/{id}", get(api::get_manifestation))

@@ -3,6 +3,31 @@
 {% block title %}{{ title }} — Examples — Corpus-DB v2{% endblock %}
 
 {% block content %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous"/>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" defer crossorigin="anonymous"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+<script defer>
+  document.addEventListener("DOMContentLoaded", function () {
+    function renderMath() {
+      if (typeof renderMathInElement === "function") {
+        renderMathInElement(document.querySelector(".nb-container"), {
+          delimiters: [
+            { left: "\\[", right: "\\]", display: true },
+            { left: "\\(", right: "\\)", display: false },
+            { left: "$$", right: "$$", display: true },
+            { left: "$", right: "$", display: false }
+          ],
+          throwOnError: false
+        });
+      } else {
+        setTimeout(renderMath, 50);
+      }
+    }
+    renderMath();
+  });
+</script>
+
 <div class="nb-toolbar card">
   <div class="flex-row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
     <div>
@@ -12,9 +37,8 @@
     </div>
     <div class="flex-row" style="gap:0.5rem; flex-wrap:wrap;">
       <a class="btn" href="{{ colab_url }}" target="_blank" rel="noopener">Open in Google Colab &#8599;</a>
-      <a class="btn btn-secondary" href="{{ binder_url }}" target="_blank" rel="noopener">Launch in Binder &#8599;</a>
       <a class="btn btn-secondary" href="/examples/{{ slug }}.ipynb">Download .ipynb</a>
-      <a class="btn btn-secondary" href="{{ github_url }}" target="_blank" rel="noopener">GitHub</a>
+      <a class="btn btn-secondary" href="{{ github_url }}" target="_blank" rel="noopener">View on GitHub &#8599;</a>
     </div>
   </div>
 </div>

@@ -638,3 +638,52 @@ tr.manifestation-row.active-row {
   flex-direction: column;
   justify-content: space-between;
 }
+.nb-plotly-wrap {
+  margin: 1.15rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 0.4rem;
+  overflow: hidden;
+}
+.nb-plotly {
+  width: 100%;
+  min-height: 360px;
+}
+
+/* Server-side Pygments Python syntax highlighting (light & dark themes) */
+pre.pyg {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  background: transparent;
+  color: var(--text);
+}
+pre.pyg code.pyg-code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+.pyg .c, .pyg .c1, .pyg .cm, .pyg .ch { color: #6a737d; font-style: italic; }
+.pyg .k, .pyg .kc, .pyg .kd, .pyg .kn, .pyg .kp, .pyg .kr, .pyg .kt, .pyg .ow { color: #cf222e; font-weight: 600; }
+.pyg .s, .pyg .s1, .pyg .s2, .pyg .sa, .pyg .sb, .pyg .sc, .pyg .sd, .pyg .se, .pyg .si, .pyg .sr, .pyg .ss { color: #0a3069; }
+.pyg .nf, .pyg .fm { color: #8250df; font-weight: 600; }
+.pyg .nc, .pyg .nb, .pyg .bp, .pyg .ne { color: #0550ae; }
+.pyg .mi, .pyg .mf, .pyg .mh, .pyg .mo, .pyg .mb, .pyg .il { color: #0550ae; }
+.pyg .o { color: #cf222e; }
+.pyg .nd { color: #8250df; }
+.pyg .nn { color: #116329; }
+
+@media (prefers-color-scheme: dark) {
+  .pyg .c, .pyg .c1, .pyg .cm, .pyg .ch { color: #8b949e; }
+  .pyg .k, .pyg .kc, .pyg .kd, .pyg .kn, .pyg .kp, .pyg .kr, .pyg .kt, .pyg .ow { color: #ff7b72; }
+  .pyg .s, .pyg .s1, .pyg .s2, .pyg .sa, .pyg .sb, .pyg .sc, .pyg .sd, .pyg .se, .pyg .si, .pyg .sr, .pyg .ss { color: #a5d6ff; }
+  .pyg .nf, .pyg .fm { color: #d2a8ff; }
+  .pyg .nc, .pyg .nb, .pyg .bp, .pyg .ne { color: #79c0ff; }
+  .pyg .mi, .pyg .mf, .pyg .mh, .pyg .mo, .pyg .mb, .pyg .il { color: #79c0ff; }
+  .pyg .o { color: #ff7b72; }
+  .pyg .nd { color: #d2a8ff; }
+  .pyg .nn { color: #7ee787; }
+}

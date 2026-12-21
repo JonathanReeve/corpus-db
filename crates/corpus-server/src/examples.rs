@@ -35,13 +35,6 @@ impl ExampleStudy {
             self.slug
         )
     }
-
-    pub fn binder_url(&self) -> String {
-        format!(
-            "https://mybinder.org/v2/gh/JonathanReeve/corpus-db/main?labpath=examples/{}.ipynb",
-            self.slug
-        )
-    }
 }
 
 pub const V2_EXAMPLES: &[ExampleStudy] = &[
@@ -69,15 +62,15 @@ pub const V2_EXAMPLES: &[ExampleStudy] = &[
     ExampleStudy {
         slug: "no-thoroughfare-stylometry",
         title: "Who Wrote Which Chapters of No Thoroughfare?",
-        subtitle: "SpaCy-native stylometry, Rolling Delta, and paragraph-scale seams in Charles Dickens & Wilkie Collins's 1867 collaboration.",
-        summary: "Trains Cosine/Würzburg Delta, Burrows's Delta, Linear SVM, and Nearest Shrunken Centroids on 50 solo Dickens and Collins novels directly from Corpus-DB's precomputed SpaCy Parquet archive—validating Acts II & III at 100% and pinpointing the scene and mid-chapter handoffs inside jointly written Acts I and IV.",
+        subtitle: "API-driven SpaCy stylometry, Rolling Delta, and interactive paragraph-level seams in Charles Dickens & Wilkie Collins's 1867 collaboration.",
+        summary: "Fetches 30 verified solo Dickens and Collins novels plus No Thoroughfare via the Corpus-DB v2 REST API (/annotations?format=parquet and /chapters)—validating Acts II & III, engaging Tabata's and Nayder's scholarship, and offering interactive Plotly charts with paragraph-excerpt hover cards inside Exit Wilding and The Clock-Lock.",
         methods: &[
+            "REST API",
             "Cosine / Würzburg Delta",
-            "SpaCy POS & Syntax",
             "Rolling Stylometry",
-            "Linear SVM",
+            "Interactive Plotly",
         ],
-        corpus_note: "50 solo Victorian novels + No Thoroughfare (wd:Q7045074)",
+        corpus_note: "30 verified solo novels + No Thoroughfare (wd:Q7045074)",
         reading_time: "12 min read",
         published: true,
         body_html: Some(include_str!(
@@ -91,18 +84,43 @@ pub const V2_EXAMPLES: &[ExampleStudy] = &[
         slug: "genre-most-distinctive-words",
         title: "Most Distinctive Words Across Three Novel Genres",
         subtitle: "Craig's Zeta, Welch's t-test, and Fightin' Words across length-matched Detective/Mystery, Science Fiction, and Realist corpora.",
-        summary: "Compiles three balanced 30-novel corpora via Corpus-DB metadata and fiction-classifier scores, compares Hoover's dispersion-aware Zeta against Dunning's G² and weighted log-odds with SpaCy proper-noun filtering, and visualizes each genre's lexical fingerprint.",
+        summary: "Compiles three balanced 30-novel corpora via the Corpus-DB v2 REST API, demonstrates why raw Dunning's G² fails on character names, pairs SpaCy proper-noun filtering with Craig's Zeta and Welch's t-test across 900 narrative segments, and visualizes each genre's lexical world with word clouds and interactive Plotly charts.",
         methods: &[
+            "REST API",
             "Craig's Zeta",
             "Welch's t-test",
-            "Fightin' Words",
-            "Word Clouds",
+            "Word Clouds & Plotly",
         ],
-        corpus_note: "90 length-matched novels (30 per genre)",
-        reading_time: "Coming soon",
-        published: false,
-        body_html: None,
-        notebook_json: None,
+        corpus_note: "90 length-matched novels (30 per genre · 6.97M words)",
+        reading_time: "12 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/genre-most-distinctive-words.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/genre-most-distinctive-words.ipynb"
+        )),
+    },
+    ExampleStudy {
+        slug: "computational-tale-of-two-cities",
+        title: "A Computational Tale of Two Cities: Novels Set in London and Paris",
+        subtitle: "Dynamic setting discovery, urban MDW, cross-Channel chapters in Dickens, highlighted descriptions, and Goodreads reader-response.",
+        summary: "Queries Corpus-DB's Wikidata P840 and LCSH setting metadata live via /api/v1/works?setting=London|Paris to compare London-set, Paris-set, and dual-city novels—controlling for UK/US spelling and French translations, mapping Dickens's cross-Channel chapters via SpaCy NER, and evaluating 8.30M Goodreads star ratings.",
+        methods: &[
+            "REST API & NER",
+            "Craig's Zeta",
+            "Close Reading",
+            "Reader-Response",
+        ],
+        corpus_note: "Live setting=London/Paris queries · 67 MDW novels · 8.30M ratings",
+        reading_time: "14 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/computational-tale-of-two-cities.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/computational-tale-of-two-cities.ipynb"
+        )),
     },
     ExampleStudy {
         slug: "henry-james-macro-etymology",
@@ -119,6 +137,27 @@ pub const V2_EXAMPLES: &[ExampleStudy] = &[
         published: false,
         body_html: None,
         notebook_json: None,
+    },
+    ExampleStudy {
+        slug: "harvard-classics-geographic-map",
+        title: "Mapping the Five-Foot Shelf: A Geographic Atlas of the Harvard Classics",
+        subtitle: "Charting the historical origin locations, spatio-temporal migration, and canonical boundaries of all 111 works in Dr. Eliot's Harvard Classics.",
+        summary: "Queries Corpus-DB's /api/v1/subcorpora/harvard-classics and /geo endpoints live to map all 111 works across 27 centuries—from Homer's Odyssey in Ionia and Confucius in Qufu to Molière's Tartuffe in Paris—engaging Eliot, Rubin, Kirsch, Bloom, Guillory, and Moretti, paired with an embedded map on /subcorpora/harvard-classics.",
+        methods: &[
+            "REST API",
+            "Literary Geography",
+            "Canon Studies",
+            "Interactive Plotly",
+        ],
+        corpus_note: "111 Harvard Classics works (800 BCE – 1910 CE · 11.98M words)",
+        reading_time: "12 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/harvard-classics-geographic-map.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/harvard-classics-geographic-map.ipynb"
+        )),
     },
 ];
 

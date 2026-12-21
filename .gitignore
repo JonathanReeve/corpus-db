@@ -9,3 +9,4 @@ corpora/
 *.sqlite-wal
 __pycache__/
 *.pyc
+.cache/

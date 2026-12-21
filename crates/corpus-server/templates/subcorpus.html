@@ -42,6 +42,95 @@
   </div>
 </div>
 
+{% if has_geo_map %}
+<div class="card mt-2">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+    <h2 style="margin:0;">Geographic Origins Map</h2>
+    <a href="/api/v1/subcorpora/{{ summary.slug }}/geo">Geo JSON API &rarr;</a>
+  </div>
+  <p class="muted" style="font-size:0.88rem; margin-top:0.3rem;">
+    Historical origin locations of works in this subcorpus, colored by era. Hover for details, scroll or drag to zoom, and click any point to inspect that work.
+  </p>
+  <div id="subcorpus-geo-map" style="height:470px; background:#ffffff; border:1px solid var(--border); border-radius:6px;"></div>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script defer>
+    document.addEventListener("DOMContentLoaded", function () {
+      function initGeo() {
+        if (typeof Plotly === "undefined") { setTimeout(initGeo, 60); return; }
+        fetch("/api/v1/subcorpora/{{ summary.slug }}/geo")
+          .then(function (r) { return r.json(); })
+          .then(function (rows) {
+            var eraOrder = [
+              "Antiquity (< 500 CE)",
+              "Medieval & Renaissance (500–1649)",
+              "Enlightenment (1650–1799)",
+              "Nineteenth Century & Modern (1800–1910)",
+              "Anthology (1909–1910)"
+            ];
+            var eraColors = {
+              "Antiquity (< 500 CE)": "#b45309",
+              "Medieval & Renaissance (500–1649)": "#7c3aed",
+              "Enlightenment (1650–1799)": "#047857",
+              "Nineteenth Century & Modern (1800–1910)": "#1d4ed8",
+              "Anthology (1909–1910)": "#64748b"
+            };
+            var traces = [];
+            eraOrder.forEach(function (era) {
+              var sub = rows.filter(function (d) { return d.era === era; });
+              if (!sub.length) return;
+              traces.push({
+                type: "scattergeo",
+                mode: "markers",
+                name: era,
+                lat: sub.map(function (d) { return d.lat; }),
+                lon: sub.map(function (d) { return d.lon; }),
+                customdata: sub.map(function (d) {
+                  var yr = d.original_pub_year == null ? "—" : (d.original_pub_year < 0 ? (-d.original_pub_year) + " BCE" : String(d.original_pub_year));
+                  return [d.title, d.author, yr, d.origin_place, d.region, d.work_id];
+                }),
+                marker: {
+                  size: 9,
+                  color: eraColors[era] || "#334155",
+                  opacity: 0.86,
+                  line: { width: 0.8, color: "#ffffff" }
+                },
+                hovertemplate:
+                  "<b>%{customdata[0]}</b> (%{customdata[2]})<br>" +
+                  "%{customdata[1]}<br>" +
+                  "Origin: %{customdata[3]} · %{customdata[4]}<br>" +
+                  "<i>Click to open work</i><extra></extra>"
+              });
+            });
+            var el = document.getElementById("subcorpus-geo-map");
+            Plotly.newPlot(el, traces, {
+              geo: {
+                projection: { type: "natural earth" },
+                showland: true,
+                landcolor: "#f1f5f9",
+                showocean: true,
+                oceancolor: "#f8fafc",
+                showcountries: true,
+                countrycolor: "#cbd5e1",
+                coastlinecolor: "#94a3b8",
+                lataxis: { range: [-15, 68] },
+                lonaxis: { range: [-100, 130] }
+              },
+              margin: { l: 8, r: 8, t: 10, b: 10 },
+              legend: { orientation: "h", y: -0.02, x: 0.5, xanchor: "center" }
+            }, { responsive: true, displaylogo: false });
+            el.on("plotly_click", function (ev) {
+              if (ev && ev.points && ev.points[0] && ev.points[0].customdata) {
+                window.location.href = "/works/" + ev.points[0].customdata[5];
+              }
+            });
+          });
+      }
+      initGeo();
+    });
+  </script>
+</div>
+{% endif %}
+
 {% if has_map %}
 <div class="card mt-2">
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">

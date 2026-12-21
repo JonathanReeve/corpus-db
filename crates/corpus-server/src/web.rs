@@ -104,6 +104,7 @@ struct SubcorpusTemplate {
     next_offset: Option<usize>,
     prev_offset: Option<usize>,
     has_map: bool,
+    has_geo_map: bool,
     map_slug: String,
     browse_href: String,
     base_url: String,
@@ -294,7 +295,6 @@ struct ExampleTemplate {
     title: &'static str,
     corpus_note: &'static str,
     colab_url: String,
-    binder_url: String,
     github_url: String,
     body_html: &'static str,
 }
@@ -593,6 +593,7 @@ pub async fn subcorpus_page(
     let wikidata_pct = pct_of(summary.with_wikidata, summary.work_count);
     let works = page.items.into_iter().map(work_to_row_view).collect();
 
+    let has_geo_map = summary.slug == "harvard-classics";
     render_template(SubcorpusTemplate {
         summary,
         total_words_display,
@@ -604,6 +605,7 @@ pub async fn subcorpus_page(
         next_offset,
         prev_offset,
         has_map,
+        has_geo_map,
         map_slug,
         browse_href,
         base_url,
@@ -1075,7 +1077,6 @@ pub async fn example_page(Path(slug): Path<String>) -> Result<Response, ApiError
         title: ex.title,
         corpus_note: ex.corpus_note,
         colab_url: ex.colab_url(),
-        binder_url: ex.binder_url(),
         github_url: ex.github_url(),
         body_html,
     })?;

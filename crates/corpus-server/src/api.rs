@@ -44,6 +44,7 @@ static HDR_MANIFESTATION_ID: HeaderName = HeaderName::from_static("x-corpus-mani
         similar_works,
         list_subcorpora,
         get_subcorpus,
+        get_subcorpus_geo,
         list_map_subsets,
         get_map_points,
         get_manifestation,
@@ -208,6 +209,16 @@ fn client_ip_key(headers: &HeaderMap) -> String {
 }
 
 fn check_anon_rate_limit(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if let Some(raw_key) = extract_api_key(headers)
+        && let Ok(Some(authed)) = state.auth.authenticate_api_key(&raw_key)
+    {
+        return state.key_limiter.check(&authed.key_id).map_err(|retry| {
+            ApiError::TooManyRequests {
+                retry_after_secs: retry,
+                message: "API key rate limit exceeded; slow down slightly and retry".to_string(),
+            }
+        });
+    }
     let key = client_ip_key(headers);
     state
         .anon_limiter
@@ -513,6 +524,37 @@ pub async fn get_subcorpus(
     .await
     .map_err(|e| ApiError::internal(format!("subcorpus worker failed: {e}")))??;
     Ok(Json(detail))
+}
+
+const HARVARD_CLASSICS_GEO_JSON: &str = include_str!("../static/geo/harvard-classics.json");
+
+/// Return curated historical geographic origin coordinates for a featured subcorpus (when available).
+#[utoipa::path(
+    get,
+    path = "/api/v1/subcorpora/{slug}/geo",
+    params(("slug" = String, Path, description = "Featured subcorpus slug (e.g. `harvard-classics`)")),
+    responses(
+        (status = 200, description = "Geographic origin records for subcorpus works", content_type = "application/json"),
+        (status = 404, description = "Geographic dataset not available for subcorpus", body = ErrorEnvelope)
+    )
+)]
+pub async fn get_subcorpus_geo(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    match slug.as_str() {
+        "harvard-classics" => Ok((
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+            HARVARD_CLASSICS_GEO_JSON,
+        )
+            .into_response()),
+        _ => Err(ApiError::not_found(format!(
+            "geographic origin map not available for subcorpus `{slug}`"
+        ))),
+    }
 }
 
 /// List available precomputed interactive 2D literary map subsets for the active snapshot.

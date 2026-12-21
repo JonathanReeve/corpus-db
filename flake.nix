@@ -205,6 +205,7 @@
                     nbformat
                     nbconvert
                     matplotlib
+                    plotly
                     pandas
                     numpy
                     scipy
