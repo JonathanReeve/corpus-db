@@ -10,3 +10,4 @@ corpora/
 __pycache__/
 *.pyc
 .cache/
+.playwright-mcp/

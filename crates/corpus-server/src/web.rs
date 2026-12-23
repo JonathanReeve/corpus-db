@@ -30,6 +30,17 @@ pub struct AuthorPillView {
     pub href: String,
 }
 
+pub struct AuthorMetaView {
+    pub name: String,
+    pub href: String,
+    pub birth_year: Option<i32>,
+    pub death_year: Option<i32>,
+    pub nationality: Option<String>,
+    pub gender: Option<String>,
+    pub wikidata_qid: Option<String>,
+    pub portrait_url: Option<String>,
+}
+
 pub struct WorkRowView {
     pub work_id: String,
     pub title: String,
@@ -267,6 +278,7 @@ struct WorkTemplate {
     selected_manifestation: Option<Manifestation>,
     toc: Vec<SegmentSummary>,
     author_pills: Vec<AuthorPillView>,
+    author_metas: Vec<AuthorMetaView>,
     lang_pill: Option<PillView>,
     subject_pills: Vec<PillView>,
     wikidata_statement_pills: Vec<PillView>,
@@ -835,6 +847,7 @@ pub async fn work_page(
         stylometric_works,
         stylometry_model,
         annotation_summary,
+        author_metas,
     ) = tokio::task::spawn_blocking(move || {
         let snap = state.current_snapshot();
         let detail = snap.sqlite.get_work(&work_id)?;
@@ -907,6 +920,30 @@ pub async fn work_page(
             None
         };
 
+        let author_metas: Vec<AuthorMetaView> = detail
+            .work
+            .agents
+            .iter()
+            .map(|wa| {
+                let portrait_url = wa
+                    .agent
+                    .wikidata_qid
+                    .as_deref()
+                    .filter(|qid| snap.has_author_portrait(qid))
+                    .map(|qid| format!("/portraits/{qid}.jpg"));
+                AuthorMetaView {
+                    name: wa.agent.name.clone(),
+                    href: format!("/browse?author={}", urlencoding::encode(&wa.agent.name)),
+                    birth_year: wa.agent.birth_year,
+                    death_year: wa.agent.death_year,
+                    nationality: wa.agent.nationality.clone(),
+                    gender: wa.agent.gender.clone(),
+                    wikidata_qid: wa.agent.wikidata_qid.clone(),
+                    portrait_url,
+                }
+            })
+            .collect();
+
         Ok::<_, corpus_core::CoreError>((
             detail,
             primary_manifestation_id,
@@ -917,6 +954,7 @@ pub async fn work_page(
             stylometric_works,
             stylometry_model,
             annotation_summary,
+            author_metas,
         ))
     })
     .await
@@ -974,6 +1012,7 @@ pub async fn work_page(
         selected_manifestation,
         toc,
         author_pills,
+        author_metas,
         lang_pill,
         subject_pills,
         wikidata_statement_pills,

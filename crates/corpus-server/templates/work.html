@@ -56,15 +56,24 @@
           </tr>
           {% when None %}
         {% endmatch %}
-        {% for wa in detail.work.agents %}
+        {% for am in author_metas %}
         <tr>
           <th>Author Metadata</th>
           <td>
-            <a href="/browse?author={{ wa.agent.name }}">{{ wa.agent.name }}</a>
-            {% match wa.agent.birth_year %}{% when Some with (b) %} ({{ b }}–{% match wa.agent.death_year %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}){% when None %}{% endmatch %}
-            {% match wa.agent.nationality %}{% when Some with (n) %} &middot; {{ n }}{% when None %}{% endmatch %}
-            {% match wa.agent.gender %}{% when Some with (g) %} &middot; {{ g }}{% when None %}{% endmatch %}
-            {% match wa.agent.wikidata_qid %}{% when Some with (aq) %} <a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ aq }}" target="_blank" rel="noopener">{{ aq }}</a>{% when None %}{% endmatch %}
+            <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+              {% match am.portrait_url %}
+                {% when Some with (purl) %}
+                <img src="{{ purl }}" alt="Portrait of {{ am.name }}" width="40" height="40" loading="lazy" style="width:40px; height:40px; border-radius:50%; object-fit:cover; border:1px solid var(--border); flex-shrink:0;"/>
+                {% when None %}
+              {% endmatch %}
+              <div>
+                <a href="{{ am.href }}"><strong>{{ am.name }}</strong></a>
+                {% match am.birth_year %}{% when Some with (b) %} ({{ b }}–{% match am.death_year %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %}){% when None %}{% endmatch %}
+                {% match am.nationality %}{% when Some with (n) %} &middot; {{ n }}{% when None %}{% endmatch %}
+                {% match am.gender %}{% when Some with (g) %} &middot; {{ g }}{% when None %}{% endmatch %}
+                {% match am.wikidata_qid %}{% when Some with (aq) %} <a class="badge badge-ok badge-link" href="https://www.wikidata.org/wiki/{{ aq }}" target="_blank" rel="noopener">{{ aq }}</a>{% when None %}{% endmatch %}
+              </div>
+            </div>
           </td>
         </tr>
         {% endfor %}

@@ -53,6 +53,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/account", get(web::account_page))
         .route("/docs", get(api::scalar_docs))
         .route("/static/style.css", get(web::stylesheet))
+        .route("/portraits/{filename}", get(api::get_author_portrait))
         .route("/robots.txt", get(web::robots_txt))
         .route("/favicon.svg", get(web::favicon_svg))
         .route("/favicon.ico", get(web::favicon_svg))
@@ -92,6 +93,22 @@ pub fn build_router(state: AppState) -> Router {
             get(api::get_work_entities),
         )
         .route("/api/v1/works/{work_id}/similar", get(api::similar_works))
+        .route(
+            "/api/v1/stylometry/authors",
+            get(api::get_author_stylometry),
+        )
+        .route(
+            "/api/v1/stylometry/anonymous-forensics",
+            get(api::get_anonymous_forensics),
+        )
+        .route(
+            "/api/v1/stylometry/string-of-pearls",
+            get(api::get_string_of_pearls_stylometry),
+        )
+        .route(
+            "/api/v1/stylometry/henry-james",
+            get(api::get_henry_james_stylometry),
+        )
         .route("/api/v1/subcorpora", get(api::list_subcorpora))
         .route("/api/v1/subcorpora/{slug}", get(api::get_subcorpus))
         .route("/api/v1/subcorpora/{slug}/geo", get(api::get_subcorpus_geo))
@@ -503,6 +520,8 @@ mod tests {
             "/api/v1/subcorpora/harvard-classics",
             "/api/v1/map/subsets",
             "/api/v1/works/wd:Q170583/similar",
+            "/api/v1/stylometry/authors",
+            "/api/v1/stylometry/anonymous-forensics",
             "/docs",
             "/",
             "/about",

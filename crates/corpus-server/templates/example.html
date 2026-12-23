@@ -36,12 +36,23 @@
       <span class="muted" style="font-size:0.88rem;">{{ corpus_note }}</span>
     </div>
     <div class="flex-row" style="gap:0.5rem; flex-wrap:wrap;">
+      <button type="button" id="toggle-all-code" class="btn btn-secondary" onclick="toggleAllCode(this)">Show all code</button>
       <a class="btn" href="{{ colab_url }}" target="_blank" rel="noopener">Open in Google Colab &#8599;</a>
       <a class="btn btn-secondary" href="/examples/{{ slug }}.ipynb">Download .ipynb</a>
       <a class="btn btn-secondary" href="{{ github_url }}" target="_blank" rel="noopener">View on GitHub &#8599;</a>
     </div>
   </div>
 </div>
+
+<script>
+  function toggleAllCode(btn) {
+    const nodes = document.querySelectorAll(".nb-container details.nb-code-wrap");
+    if (!nodes.length) return;
+    const anyClosed = Array.from(nodes).some((d) => !d.open);
+    nodes.forEach((d) => { d.open = anyClosed; });
+    btn.textContent = anyClosed ? "Hide all code" : "Show all code";
+  }
+</script>
 
 <div class="card mt-2 nb-container">
   {{ body_html|safe }}

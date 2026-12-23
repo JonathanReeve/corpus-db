@@ -201,6 +201,52 @@ impl Snapshot {
             .map_err(|e| CoreError::Integrity(format!("invalid UTF-8 map payload: {e}")))
     }
 
+    /// Return `true` if a cropped square portrait (`<snapshot>/portraits/<qid>.jpg`) is stored.
+    pub fn has_author_portrait(&self, qid: &str) -> bool {
+        if !is_valid_wikidata_qid(qid) {
+            return false;
+        }
+        self.root_dir
+            .join("portraits")
+            .join(format!("{qid}.jpg"))
+            .exists()
+    }
+
+    /// Load a stored author portrait from `<snapshot>/portraits/<qid>.jpg` (or `thumbs/<qid>.webp`).
+    pub fn load_author_portrait(&self, qid: &str, webp_thumb: bool) -> CoreResult<Vec<u8>> {
+        if !is_valid_wikidata_qid(qid) {
+            return Err(CoreError::InvalidQuery(format!(
+                "invalid Wikidata QID `{qid}`"
+            )));
+        }
+        let path = if webp_thumb {
+            self.root_dir
+                .join("portraits")
+                .join("thumbs")
+                .join(format!("{qid}.webp"))
+        } else {
+            self.root_dir.join("portraits").join(format!("{qid}.jpg"))
+        };
+        if !path.exists() {
+            return Err(CoreError::NotFound(format!(
+                "portrait not available for `{qid}`"
+            )));
+        }
+        Ok(fs::read(&path)?)
+    }
+
+    /// Load optional `<snapshot>/stylometry/author_stylometry.json` if present in the snapshot.
+    pub fn load_author_stylometry_json(&self) -> CoreResult<Option<String>> {
+        let path = self
+            .root_dir
+            .join("stylometry")
+            .join("author_stylometry.json");
+        if !path.exists() {
+            return Ok(None);
+        }
+        Ok(Some(fs::read_to_string(&path)?))
+    }
+
     /// Verify all checksums listed in `manifest.json` and all zstd blobs on disk.
     pub fn verify(dir: &Path) -> CoreResult<SnapshotManifest> {
         let manifest_path = dir.join("manifest.json");
@@ -237,4 +283,11 @@ impl Snapshot {
 
         Ok(manifest)
     }
+}
+
+fn is_valid_wikidata_qid(qid: &str) -> bool {
+    let Some(digits) = qid.strip_prefix('Q') else {
+        return false;
+    };
+    !digits.is_empty() && digits.len() <= 16 && digits.chars().all(|c| c.is_ascii_digit())
 }

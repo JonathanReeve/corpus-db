@@ -123,20 +123,88 @@ pub const V2_EXAMPLES: &[ExampleStudy] = &[
         )),
     },
     ExampleStudy {
-        slug: "henry-james-macro-etymology",
-        title: "Macro-Etymological Evolution in Henry James's 'Major Phase'",
-        subtitle: "Testing whether James's prose grows more Latinate across his career (1871–1917) with macro-etym passage extraction.",
-        summary: "Builds a chronological Henry James corpus from Corpus-DB, tracks Germanic vs. Latinate/French lexical proportions across early, middle, and late phases using macro-etym, and extracts his most Latinate and most Anglo-Saxon passages for close reading.",
+        slug: "author-stylometry-who-writes-like-whom",
+        title: "Who Writes Like Whom? An Author-Level Stylometric Atlas of English Fiction",
+        subtitle: "Mapping 220 Anglophone novelists (5,114 novels) in Cosine Delta style space with archived Wikidata portraits, PCA axes, and Eder nearest-neighbor networks.",
+        summary: "Queries Corpus-DB's /api/v1/stylometry/authors and /portraits endpoints live to map 220 popular and prolific Anglophone novelists—achieving 96.71% leave-one-novel-out attribution, plotting interactive portrait scatter maps of style vectors, testing Dickens & Collins vs. Joyce, quantifying nationality/gender/era signals (Jockers; Rybicki; Underwood), and verifying Rybicki's Translator's Shadow across 32 translated European masters.",
         methods: &[
+            "REST API",
+            "Cosine / Würzburg Delta",
+            "Author Portraits",
+            "PCA & Stylometric Networks",
+        ],
+        corpus_note: "220 Anglophone novelists (5,114 novels) + 32 translated control · 232 portraits",
+        reading_time: "14 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/author-stylometry-who-writes-like-whom.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/author-stylometry-who-writes-like-whom.ipynb"
+        )),
+    },
+    ExampleStudy {
+        slug: "victorian-edwardian-anonymous-novels-forensics",
+        title: "Literary Forensics: Seven Anonymous & Disputed Victorian and Edwardian Novels",
+        subtitle: "Open-set General Imposters verification, MFW pastiche sweeps, length-matched controls, and close reading across seven famous literary mysteries.",
+        summary: "Applies POS-disambiguated Cosine Delta, Koppel & Winter's General Imposters, MFW pastiche sweeps, and pronoun-masked rolling stylometry across 15,286 Corpus-DB works—falsifying Elizabeth von Arnim on The Ordeal of Elizabeth (1901), Mark Twain's Ouija ghost on Jap Herron (1917), Elinor Glyn on High Noon (1910), and J. M. Barrie on nine-year-old Daisy Ashford's The Young Visiters (1919); blindly unmasking Helen Hunt Jackson on all six tales of Saxe Holm's Stories (1874, GI = 1.00); isolating the Rome 1859 Addenda rupture in The Romance of Lust; and tracing a documentary trial-reporting splice inside Charles Peace (1879).",
+        methods: &[
+            "REST API",
+            "General Imposters (GI)",
+            "Pastiche MFW Sweep",
+            "Rolling Stylometry",
+        ],
+        corpus_note: "7 anonymous/disputed novels + 2 blind checks against 15,286 works",
+        reading_time: "18 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/victorian-edwardian-anonymous-novels-forensics.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/victorian-edwardian-anonymous-novels-forensics.ipynb"
+        )),
+    },
+    ExampleStudy {
+        slug: "string-of-pearls-sweeney-todd-stylometry",
+        title: "Who Created Sweeney Todd? Stylometry of The String of Pearls & Varney the Vampire",
+        subtitle: "Testing James Malcolm Rymer vs. Thomas Peckett Prest across 5.11 million words of Victorian penny bloods with LOBO CV, IA-OCR controls, General Imposters, and Eder rolling curves.",
+        summary: "Combines 12 verified solo novels by Thomas Peckett Prest, James Malcolm Rymer, and Elizabeth Caroline Grey (3.51M words) with Corpus-DB's texts of The String of Pearls (1850), Varney the Vampire (1845–47), and Newgate: A Romance (1847)—achieving 100% whole-book and 98.9% pronoun-masked chunk LOBO accuracy, passing a strict IA-OCR-only digitization control, and proving across 157/157 rolling windows (GI = 0.987–1.000) that James Malcolm Rymer wrote all three Salisbury Square blockbusters.",
+        methods: &[
+            "REST API",
+            "Cosine Delta & Linear SVM",
+            "Rolling Stylometry",
+            "General Imposters (GI)",
+        ],
+        corpus_note: "12 verified solo novels (3.51M words) + 3 disputed Lloyd serials (1.60M words)",
+        reading_time: "14 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/string-of-pearls-sweeney-todd-stylometry.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/string-of-pearls-sweeney-todd-stylometry.ipynb"
+        )),
+    },
+    ExampleStudy {
+        slug: "henry-james-macro-etymology",
+        title: "Macro-Etymological Evolution and Diachronic Stylometry in Henry James's 'Major Phase'",
+        subtitle: "Testing whether James's prose grows more Latinate across 27 novels and novellas (1871–1917) alongside PCA career drift, the 1897 dictation shift, and passage extraction.",
+        summary: "Queries Corpus-DB's /api/v1/stylometry/henry-james dataset across 27 chronological Henry James solo works (2.80M words)—uncovering a macro-etymological paradox in which Latinate content vocabulary rises significantly (ρ = +0.479, p = 0.012) while overall Latinate share stays flat because late James inflates Germanic qualifiers, hedges, and parenthetical dashes after switching to dictation in 1897, replicating Hoover's diachronic PCA (ρ = +0.920) and pairing quantitative trends with close-reading passage extraction.",
+        methods: &[
+            "REST API",
             "Macro-Etymology",
-            "Diachronic Stylistics",
+            "Diachronic Stylometry",
             "Passage Extraction",
         ],
-        corpus_note: "20+ chronological Henry James novels & novellas",
-        reading_time: "Coming soon",
-        published: false,
-        body_html: None,
-        notebook_json: None,
+        corpus_note: "27 chronological Henry James solo works (1871–1917 · 2.80M words)",
+        reading_time: "12 min read",
+        published: true,
+        body_html: Some(include_str!(
+            "../static/examples/henry-james-macro-etymology.html"
+        )),
+        notebook_json: Some(include_str!(
+            "../../../examples/henry-james-macro-etymology.ipynb"
+        )),
     },
     ExampleStudy {
         slug: "harvard-classics-geographic-map",

@@ -42,6 +42,11 @@ static HDR_MANIFESTATION_ID: HeaderName = HeaderName::from_static("x-corpus-mani
         get_work_conllu,
         get_work_entities,
         similar_works,
+        get_author_stylometry,
+        get_anonymous_forensics,
+        get_string_of_pearls_stylometry,
+        get_henry_james_stylometry,
+        get_author_portrait,
         list_subcorpora,
         get_subcorpus,
         get_subcorpus_geo,
@@ -527,6 +532,170 @@ pub async fn get_subcorpus(
 }
 
 const HARVARD_CLASSICS_GEO_JSON: &str = include_str!("../static/geo/harvard-classics.json");
+const AUTHOR_STYLOMETRY_JSON: &str = include_str!("../static/stylometry/author-stylometry.json");
+const ANONYMOUS_FORENSICS_JSON: &str =
+    include_str!("../static/stylometry/anonymous-forensics.json");
+
+const STRING_OF_PEARLS_JSON: &str =
+    include_str!("../static/stylometry/string-of-pearls.json");
+
+const HENRY_JAMES_JSON: &str =
+    include_str!("../static/stylometry/henry-james.json");
+
+/// Return precomputed open-set stylometric forensics (Cosine Delta, General Imposters,
+/// MFW pastiche sweeps, and pronoun-masked segment trajectories) for anonymous Victorian
+/// and Edwardian novels.
+#[utoipa::path(
+    get,
+    path = "/api/v1/stylometry/anonymous-forensics",
+    responses(
+        (status = 200, description = "Anonymous Victorian/Edwardian stylometry forensics dataset (JSON)", content_type = "application/json")
+    )
+)]
+pub async fn get_anonymous_forensics(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        ANONYMOUS_FORENSICS_JSON,
+    )
+        .into_response())
+}
+
+/// Return precomputed Rymer vs. Prest vs. Grey stylometric forensics for
+/// *The String of Pearls* (Sweeney Todd), *Varney the Vampire*, and *Newgate: A Romance*.
+#[utoipa::path(
+    get,
+    path = "/api/v1/stylometry/string-of-pearls",
+    responses(
+        (status = 200, description = "String of Pearls & Varney the Vampire penny-blood stylometry dataset (JSON)", content_type = "application/json")
+    )
+)]
+pub async fn get_string_of_pearls_stylometry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        STRING_OF_PEARLS_JSON,
+    )
+        .into_response())
+}
+
+/// Return precomputed diachronic stylometry, macro-etymological proportions,
+/// 1897 dictation-shift metrics, and extracted passages across 27 Henry James works (1871–1917).
+#[utoipa::path(
+    get,
+    path = "/api/v1/stylometry/henry-james",
+    responses(
+        (status = 200, description = "Henry James diachronic stylometry & macro-etymology dataset (JSON)", content_type = "application/json")
+    )
+)]
+pub async fn get_henry_james_stylometry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        HENRY_JAMES_JSON,
+    )
+        .into_response())
+}
+
+/// Return precomputed author-level stylometric centroids summary, Cosine Delta pairwise distances,
+/// PCA/t-SNE/MDS coordinates, nearest neighbors, and Wikidata portrait metadata.
+#[utoipa::path(
+    get,
+    path = "/api/v1/stylometry/authors",
+    responses(
+        (status = 200, description = "Author-level stylometry dataset (JSON)", content_type = "application/json")
+    )
+)]
+pub async fn get_author_stylometry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let from_snap = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.load_author_stylometry_json()
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("author stylometry worker failed: {e}")))??;
+
+    let body = from_snap.unwrap_or_else(|| AUTHOR_STYLOMETRY_JSON.to_string());
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// Serve a stored cropped author portrait from `<snapshot>/portraits/` by Wikidata QID
+/// (`Q5686.jpg` for 200x200 JPEG, or `Q5686.webp` for 84x84 circular RGBA WebP thumbnail).
+#[utoipa::path(
+    get,
+    path = "/portraits/{filename}",
+    params(("filename" = String, Path, description = "Portrait filename (`<QID>.jpg` or `<QID>.webp`)")),
+    responses(
+        (status = 200, description = "Author portrait image"),
+        (status = 400, description = "Invalid filename", body = ErrorEnvelope),
+        (status = 404, description = "Portrait not found", body = ErrorEnvelope)
+    )
+)]
+pub async fn get_author_portrait(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(filename): Path<String>,
+) -> Result<Response, ApiError> {
+    check_anon_rate_limit(&state, &headers)?;
+    let (qid, webp_thumb, content_type) = if let Some(q) = filename.strip_suffix(".jpg") {
+        (q.to_string(), false, "image/jpeg")
+    } else if let Some(q) = filename.strip_suffix(".webp") {
+        (q.to_string(), true, "image/webp")
+    } else {
+        return Err(ApiError::bad_request(
+            "portrait filename must end in `.jpg` or `.webp`",
+        ));
+    };
+
+    let bytes = tokio::task::spawn_blocking(move || {
+        let snap = state.current_snapshot();
+        snap.load_author_portrait(&qid, webp_thumb)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("portrait worker failed: {e}")))??;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
 
 /// Return curated historical geographic origin coordinates for a featured subcorpus (when available).
 #[utoipa::path(

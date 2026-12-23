@@ -156,9 +156,9 @@ in
               respond 404
             }
 
-            # Programmatic API, OAuth callbacks, static CSS, robots.txt bypass Anubis PoW
+            # Programmatic API, OAuth callbacks, static CSS, portraits, robots.txt bypass Anubis PoW
             @direct {
-              path /api/v1/* /auth/* /static/* /robots.txt
+              path /api/v1/* /auth/* /static/* /portraits/* /robots.txt
             }
             handle @direct {
               reverse_proxy 127.0.0.1:${toString appPort}

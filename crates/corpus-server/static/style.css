@@ -560,6 +560,49 @@ tr.manifestation-row.active-row {
   margin-top: 2rem;
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.35rem;
+  scroll-margin-top: 8.5rem;
+}
+.nb-markdown h3 {
+  font-family: Georgia, serif;
+  scroll-margin-top: 8.5rem;
+}
+.nb-toc {
+  margin: 1rem 0 1.4rem;
+  padding: 0.85rem 1.15rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+}
+.nb-toc-title {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 0.45rem;
+}
+.nb-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.32rem 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.nb-toc-list li {
+  margin: 0;
+}
+.nb-toc-list a {
+  color: var(--text);
+  text-decoration: none;
+}
+.nb-toc-list a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .nb-markdown blockquote {
   margin: 1rem 0;
@@ -582,13 +625,54 @@ tr.manifestation-row.active-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.38rem 0.75rem;
-  font-family: monospace;
-  font-size: 0.8rem;
+  padding: 0.42rem 0.78rem;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.82rem;
   color: var(--muted);
   cursor: pointer;
   border-bottom: 1px solid var(--border);
   user-select: none;
+  list-style: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.nb-code-header::-webkit-details-marker {
+  display: none;
+}
+.nb-code-header:hover {
+  color: var(--text);
+}
+.nb-code-wrap:not([open]) > .nb-code-header {
+  border-bottom: none;
+}
+.nb-code-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+.nb-code-caret {
+  display: inline-block;
+  font-size: 0.78rem;
+  transition: transform 0.15s ease;
+}
+.nb-code-wrap[open] .nb-code-caret {
+  transform: rotate(90deg);
+}
+.nb-code-label-closed,
+.nb-code-label-open {
+  font-weight: 600;
+  color: var(--accent);
+}
+.nb-code-wrap[open] .nb-code-label-closed,
+.nb-code-wrap:not([open]) .nb-code-label-open {
+  display: none;
+}
+.nb-code-meta {
+  font-family: monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.nb-code-wrap:not([open]) .copy-btn {
+  display: none;
 }
 .nb-code-wrap .code-block {
   margin: 0;
