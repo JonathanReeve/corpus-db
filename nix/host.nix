@@ -264,6 +264,18 @@ in
               respond 404
             }
 
+            # Helpful HTTP 410 Gone migration guide for legacy Corpus-DB v1 API scripts (/api/author/*, /api/id/*, /api/subject/*)
+            @legacy_api {
+              path /api /api/*
+              not path /api/v1/*
+            }
+            handle @legacy_api {
+              header Content-Type "application/json; charset=utf-8"
+              header Deprecation "true"
+              header Link `<https://corpus-db.org/docs>; rel="successor-version"`
+              respond `{"error":"api_v1_retired","status":410,"message":"The legacy Corpus-DB v1 API (/api/id/*, /api/author/*, /api/subject/*) has been retired and replaced by Corpus-DB v2 (/api/v1/*). Please see the new documentation.","docs":"https://corpus-db.org/docs","openapi":"https://corpus-db.org/api/v1/openapi.json","migration":{"/api/id/<pg_id>":"/api/v1/manifestations/pg:<pg_id>","/api/id/<pg_id>/fulltext":"/api/v1/manifestations/pg:<pg_id>/text","/api/author/<name>":"/api/v1/works?author=<name>","/api/subject/<subject>":"/api/v1/works?subject=<subject>"}}` 410
+            }
+
             # Programmatic API, OAuth callbacks, static CSS, portraits, robots.txt bypass Anubis PoW
             @direct {
               path /api/v1/* /auth/* /static/* /portraits/* /robots.txt
