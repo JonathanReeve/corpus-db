@@ -14,6 +14,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     macro-etym.url = "github:JonathanReeve/macro-etym/main";
+    open-bookshelves.url = "git+ssh://git@github.com/JonathanReeve/bookshelves.git?ref=master&submodules=1";
   };
 
   outputs =
@@ -25,6 +26,7 @@
       disko,
       deploy-rs,
       macro-etym,
+      open-bookshelves,
     }:
     let
       supportedSystems = [
@@ -229,10 +231,12 @@
           corpusServerPkg = perSystem.packages.x86_64-linux.corpus-server;
           corpusCliPkg = perSystem.packages.x86_64-linux.corpus-cli;
           macroetymPkg = macro-etym.packages.x86_64-linux.macroetym;
+          openBookshelvesPkg = open-bookshelves.packages.x86_64-linux.open-bookshelves;
         };
         modules = [
           disko.nixosModules.disko
           macro-etym.nixosModules.default
+          open-bookshelves.nixosModules.default
           ./nix/host.nix
         ];
       };

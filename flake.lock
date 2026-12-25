@@ -177,11 +177,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797800047,
-        "narHash": "sha256-pp+PgakZBfJD7rNIQ2vnDB2bqi2Mb514wCFV1SbJ4iQ=",
+        "lastModified": 1798160770,
+        "narHash": "sha256-43AiAhpHtbN6+CSsJQB2B9w+BElB2HmYzbRoH9IikJk=",
         "owner": "JonathanReeve",
         "repo": "macro-etym",
-        "rev": "61c4361041d6a32de5b1d5f3214955851b8ff774",
+        "rev": "280ae45c88e43fdb21156baa5810439eb8f71faa",
         "type": "github"
       },
       "original": {
@@ -223,6 +223,96 @@
         "type": "github"
       }
     },
+    "nixpkgs_3": {
+      "locked": {
+        "lastModified": 1780243769,
+        "narHash": "sha256-x5UQuRsH3MqI0U9afaXSNqzTPSeZlRLvFAav2Ux1pNw=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "331800de5053fcebacf6813adb5db9c9dca22a0c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "open-bookshelves": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_3",
+        "pyproject-build-systems": "pyproject-build-systems",
+        "pyproject-nix": "pyproject-nix",
+        "uv2nix": "uv2nix"
+      },
+      "locked": {
+        "lastModified": 1798160768,
+        "narHash": "sha256-5c1l6/OLAiIOnwlinu6cK0HvtparTFTcSypbGQBzsJs=",
+        "ref": "master",
+        "rev": "78d56bcfad00369274d924f39ec4250759a22e29",
+        "revCount": 43,
+        "submodules": true,
+        "type": "git",
+        "url": "ssh://git@github.com/JonathanReeve/bookshelves.git"
+      },
+      "original": {
+        "ref": "master",
+        "submodules": true,
+        "type": "git",
+        "url": "ssh://git@github.com/JonathanReeve/bookshelves.git"
+      }
+    },
+    "pyproject-build-systems": {
+      "inputs": {
+        "nixpkgs": [
+          "open-bookshelves",
+          "nixpkgs"
+        ],
+        "pyproject-nix": [
+          "open-bookshelves",
+          "pyproject-nix"
+        ],
+        "uv2nix": [
+          "open-bookshelves",
+          "uv2nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1779676664,
+        "narHash": "sha256-MbXylBTkWqVm8/VYjoULtMoVRgWBN1gSHbeRKsOsPlU=",
+        "owner": "pyproject-nix",
+        "repo": "build-system-pkgs",
+        "rev": "7bff980f37fc24e09dbc986643719900c139bf12",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pyproject-nix",
+        "repo": "build-system-pkgs",
+        "type": "github"
+      }
+    },
+    "pyproject-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "open-bookshelves",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1780416763,
+        "narHash": "sha256-rRK3IFixgsrK6S3e14Xz9HAZm7+kMAIl3oi5zZlcwYI=",
+        "owner": "pyproject-nix",
+        "repo": "pyproject.nix",
+        "rev": "ad83f1ead0e78e57b188f35cb57298affb06fc5f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pyproject-nix",
+        "repo": "pyproject.nix",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "crane": "crane",
@@ -230,7 +320,8 @@
         "disko": "disko",
         "flake-utils": "flake-utils",
         "macro-etym": "macro-etym",
-        "nixpkgs": "nixpkgs_2"
+        "nixpkgs": "nixpkgs_2",
+        "open-bookshelves": "open-bookshelves"
       }
     },
     "systems": {
@@ -326,6 +417,31 @@
       "original": {
         "owner": "numtide",
         "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "uv2nix": {
+      "inputs": {
+        "nixpkgs": [
+          "open-bookshelves",
+          "nixpkgs"
+        ],
+        "pyproject-nix": [
+          "open-bookshelves",
+          "pyproject-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1780418295,
+        "narHash": "sha256-yZVQNvmDx1SFjvlwevywsXWJnieSRqmQr7/fCTMyyd0=",
+        "owner": "pyproject-nix",
+        "repo": "uv2nix",
+        "rev": "0497ccef038da091002be7c05263a7f27820974f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pyproject-nix",
+        "repo": "uv2nix",
         "type": "github"
       }
     }

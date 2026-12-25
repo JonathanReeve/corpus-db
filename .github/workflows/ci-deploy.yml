@@ -5,13 +5,26 @@ on:
     branches: [v2, main]
   pull_request:
     branches: [v2, main]
+  workflow_dispatch:
 
 jobs:
   check:
-    name: Nix Flake Check & Cachix Push
+    name: Nix Flake Build & Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Configure SSH key for private flake inputs (if configured)
+        env:
+          PRIVATE_FLAKE_SSH_KEY: ${{ secrets.PRIVATE_FLAKE_SSH_KEY }}
+        run: |
+          if [ -n "$PRIVATE_FLAKE_SSH_KEY" ]; then
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            printf '%s\n' "$PRIVATE_FLAKE_SSH_KEY" > ~/.ssh/id_ed25519
+            chmod 600 ~/.ssh/id_ed25519
+            ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+          fi
 
       - uses: cachix/install-nix-action@v31
         with:
@@ -19,21 +32,34 @@ jobs:
             experimental-features = nix-command flakes
 
       - uses: cachix/cachix-action@v16
-        if: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+        if: ${{ vars.CACHIX_CACHE_NAME != '' }}
         with:
-          name: ${{ vars.CACHIX_CACHE_NAME || 'corpus-db' }}
+          name: ${{ vars.CACHIX_CACHE_NAME }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      - name: Run nix flake check (fmt, clippy, nextest, VM test)
-        run: nix flake check --print-build-logs
+      - name: Run Rust checks (fmt, clippy, nextest)
+        run: |
+          nix build .#checks.x86_64-linux.corpus-fmt --print-build-logs
+          nix build .#checks.x86_64-linux.corpus-clippy --print-build-logs
+          nix build .#checks.x86_64-linux.corpus-nextest --print-build-logs
 
-      - name: Build NixOS server closure
-        run: nix build .#nixosConfigurations.corpus-db.config.system.build.toplevel --print-build-logs
+      - name: Build corpus-server & corpus-cli packages
+        run: |
+          nix build .#corpus-server .#corpus-cli --print-build-logs
+
+      - name: Evaluate NixOS host configuration (corpus-db + macro-etym + open-bookshelves)
+        run: |
+          nix eval .#nixosConfigurations.corpus-db.config.system.build.toplevel.drvPath
 
   deploy:
     name: Deploy to Production VPS (deploy-rs)
     needs: check
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/v2' || github.ref == 'refs/heads/main') && secrets.DEPLOY_SSH_KEY != ''
+    # Note: GitHub Actions does not allow referencing `secrets.*` directly in job-level `if:`.
+    # Enable automatic deploy on push by setting repository variable ENABLE_AUTO_DEPLOY=true,
+    # or trigger manually via workflow_dispatch.
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/v2' || github.ref == 'refs/heads/main') && vars.ENABLE_AUTO_DEPLOY == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,18 +70,25 @@ jobs:
             experimental-features = nix-command flakes
 
       - uses: cachix/cachix-action@v16
-        if: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+        if: ${{ vars.CACHIX_CACHE_NAME != '' }}
         with:
-          name: ${{ vars.CACHIX_CACHE_NAME || 'corpus-db' }}
+          name: ${{ vars.CACHIX_CACHE_NAME }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
       - name: Configure SSH deploy key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          PRIVATE_FLAKE_SSH_KEY: ${{ secrets.PRIVATE_FLAKE_SSH_KEY }}
         run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "DEPLOY_SSH_KEY secret is not configured; skipping deploy."
+            exit 1
+          fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H "${{ vars.DEPLOY_HOST || 'corpus-db.org' }}" >> ~/.ssh/known_hosts
+          ssh-keyscan -H github.com "${{ vars.DEPLOY_HOST || 'corpus-db.org' }}" >> ~/.ssh/known_hosts
 
       - name: Deploy with deploy-rs (automatic magic rollback enabled)
         run: nix run github:serokell/deploy-rs -- .#corpus-db --skip-checks

@@ -6,15 +6,107 @@
   corpusServerPkg,
   corpusCliPkg,
   macroetymPkg,
+  openBookshelvesPkg,
   ...
 }:
 let
   domain = "corpus-db.org";
   macroetymDomain = "macro-etym.org";
   enableMacroetymPublicDomain = true;
+  openBookshelvesDomain = "open-bookshelves.org";
+  # Flip to false if deploying before open-bookshelves.org DNS A/AAAA points at this VPS.
+  enableOpenBookshelvesPublicDomain = true;
   anubisPort = 8923;
   appPort = 8081;
+  openBookshelvesPort = 8082;
   macroetymPort = 8501;
+  goaccessPort = 8089;
+  goaccessReportScript = pkgs.writeShellApplication {
+    name = "update-goaccess-reports";
+    runtimeInputs = with pkgs; [
+      coreutils
+      goaccess
+    ];
+    text = ''
+      set -euo pipefail
+      HTML_DIR="/var/lib/goaccess/html"
+      LOG_DIR="/var/log/caddy"
+      mkdir -p "$HTML_DIR"
+
+      render_site() {
+        local slug="$1"
+        local title="$2"
+        shift 2
+        local files=()
+        for f in "$@"; do
+          if [ -s "$f" ]; then
+            files+=("$f")
+          fi
+        done
+
+        if [ "''${#files[@]}" -eq 0 ]; then
+          cat > "$HTML_DIR/''${slug}.html" <<EOF
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>''${title}</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:3rem;max-width:680px;margin:auto;}a{color:#38bdf8;}</style>
+</head><body><h1>''${title}</h1><p>No log entries recorded yet. Check back after the first HTTP requests arrive.</p><p><a href="/">← Back to Analytics Hub</a></p></body></html>
+EOF
+          return 0
+        fi
+
+        goaccess "''${files[@]}" \
+          --log-format=CADDY \
+          --ignore-crawlers \
+          --anonymize-ip \
+          --html-report-title="''${title}" \
+          -o "$HTML_DIR/.''${slug}.tmp.html"
+        mv "$HTML_DIR/.''${slug}.tmp.html" "$HTML_DIR/''${slug}.html"
+      }
+
+      shopt -s nullglob
+      render_site "corpus-db" "corpus-db.org — Analytics" "$LOG_DIR"/corpus-db*.log
+      render_site "macro-etym" "macro-etym.org — Analytics" "$LOG_DIR"/macro-etym*.log
+      render_site "open-bookshelves" "open-bookshelves.org — Analytics" "$LOG_DIR"/open-bookshelves*.log
+      render_site "all" "All Sites Combined — Analytics" "$LOG_DIR"/corpus-db*.log "$LOG_DIR"/macro-etym*.log "$LOG_DIR"/open-bookshelves*.log "$LOG_DIR"/access.log
+
+      UPDATED="$(date -u '+%Y-%m-%d %H:%M UTC')"
+      cat > "$HTML_DIR/index.html" <<EOF
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Server Analytics Hub (GoAccess)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 3rem 1.5rem; }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.4rem; }
+    .sub { color: #94a3b8; margin-bottom: 2rem; font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+    a.card { display: block; padding: 1.25rem 1.4rem; background: #1e293b; border: 1px solid #334155; border-radius: 12px; color: #f8fafc; text-decoration: none; transition: border-color 0.15s, transform 0.15s; }
+    a.card:hover { border-color: #38bdf8; transform: translateY(-2px); }
+    .card h2 { margin: 0 0 0.35rem; font-size: 1.1rem; color: #38bdf8; }
+    .card p { margin: 0; font-size: 0.88rem; color: #cbd5e1; }
+    footer { margin-top: 2rem; font-size: 0.82rem; color: #64748b; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy-First Server Analytics</h1>
+    <p class="sub">Generated from Caddy JSON logs with GoAccess (zero cookies, zero JS trackers, IPs anonymized, crawlers filtered). Updated ''${UPDATED}.</p>
+    <div class="grid">
+      <a class="card" href="/all.html"><h2>All Three Domains</h2><p>Combined traffic across corpus-db.org, macro-etym.org &amp; open-bookshelves.org</p></a>
+      <a class="card" href="/corpus-db.html"><h2>corpus-db.org</h2><p>Literary corpus web UI &amp; /api/v1/* endpoints</p></a>
+      <a class="card" href="/macro-etym.html"><h2>macro-etym.org</h2><p>Macro-Etymological Analyzer Streamlit app</p></a>
+      <a class="card" href="/open-bookshelves.html"><h2>open-bookshelves.org</h2><p>Open Bookshelves intertextual graph &amp; Explorer API</p></a>
+    </div>
+    <footer>Served on loopback 127.0.0.1:8089 only — refreshed every 15 minutes by goaccess-reports.timer.</footer>
+  </main>
+</body>
+</html>
+EOF
+    '';
+  };
   sshKeys = [
     "ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEAuEaxTj1/UVvyXMOMq354epTabzXPPqRCQDlo/vXXHQgqZ9dd4lTU/ol5g59Rmd80WFHvzJFSieJ1a0weXJ8wu9xY6gbjitGaKPlyFQZfwynXeC8jwTRDgih5fjYXBbnIRtRvpSiXkC+jAH019UbgiFRr9Fg5g582iFpXYiIpa2dLnXRs0Sz6sbzoeJL0t566Zt/s8QvfBfzlXvM9AFkHdO+Z88LS4Hh8BN75+9tpkrrQQNOium2gqhHKGpCP0Xf6zPVYJYfpGFOhjKYnl2jihAwHLPHb+dcGdq4Uyj59SEJBtsRPvu3+82X8vFdUmdE22uTzFaw8JJ+rNuYfiAf/tw== jon.reeve@gmail.com"
     "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDqm3Uw8BKvlpTxvcPFUYt3uQ8V72odts2hqStl7CgZ8G4hXlQIc6m1BWaePq1beRCIHEj+h4Of5XiA/nsUk080ff6FwTM6i82P4TE59sbn4Qwtwu/+xNHUO6j3kfIRhR3amIsEeRdpDaX42YvVqVtquCNHQmcqeTSNqfwUKkZKP51tNqvGumPGbtcnQEYEeGOrOv0LOQ4YC83zjnOSYuWfwZ9QxI0FNi9QGG61BtZWmv2pML+AjuGKwaXQsGkFk2Z0JYCyQdYYeOq6jWrefdAAzbPUN9p8QSP5890tS7GgC9f8yQCspz7Ru92/9JO7pM9CthF/PLYIQHa7YIUvLNBN jon@jon-laptop"
@@ -66,6 +158,8 @@ in
   environment.systemPackages = with pkgs; [
     corpusCliPkg
     macroetymPkg
+    openBookshelvesPkg
+    goaccess
     git
     rsync
     sqlite
@@ -105,6 +199,19 @@ in
     memoryMax = "1536M";
   };
 
+  # Open Bookshelves intertextual knowledge graph server (loopback only, read-only Oxigraph behind Caddy)
+  services.open-bookshelves = {
+    enable = true;
+    package = openBookshelvesPkg;
+    bind = "127.0.0.1";
+    port = openBookshelvesPort;
+    dataDir = "/var/lib/open-bookshelves";
+    publicBaseUrl = "https://${openBookshelvesDomain}";
+    readOnly = true;
+    memoryMax = "768M";
+    cpuQuota = "150%";
+  };
+
   # Anubis Proof-of-Work challenge proxy — ONLY for human browser HTML routes
   services.anubis.instances.corpus-db = {
     enable = true;
@@ -133,10 +240,11 @@ in
             encode zstd gzip
 
             log {
-              output file /var/log/caddy/access.log {
+              output file /var/log/caddy/corpus-db.log {
+                mode 0640
                 roll_size 50MiB
-                roll_keep 10
-                roll_keep_for 720h
+                roll_keep 20
+                roll_keep_for 2160h
               }
               format json
             }
@@ -179,10 +287,11 @@ in
             encode zstd gzip
 
             log {
-              output file /var/log/caddy/access.log {
+              output file /var/log/caddy/macro-etym.log {
+                mode 0640
                 roll_size 50MiB
-                roll_keep 10
-                roll_keep_for 720h
+                roll_keep 20
+                roll_keep_for 2160h
               }
               format json
             }
@@ -221,7 +330,88 @@ in
             redir https://${macroetymDomain}{uri} permanent
           '';
         };
+      }
+      // lib.optionalAttrs enableOpenBookshelvesPublicDomain {
+        ${openBookshelvesDomain} = {
+          extraConfig = ''
+            encode zstd gzip
+
+            log {
+              output file /var/log/caddy/open-bookshelves.log {
+                mode 0640
+                roll_size 50MiB
+                roll_keep 20
+                roll_keep_for 2160h
+              }
+              format json
+            }
+
+            header {
+              TDM-Reservation "1"
+              X-Content-Type-Options "nosniff"
+              X-Frame-Options "SAMEORIGIN"
+              Referrer-Policy "strict-origin-when-cross-origin"
+            }
+
+            @probes {
+              path *.php /wp-admin* /wp-login* /wp-content* /xmlrpc.php /.env /.git*
+            }
+            handle @probes {
+              respond 404
+            }
+
+            handle {
+              reverse_proxy 127.0.0.1:${toString openBookshelvesPort}
+            }
+          '';
+        };
+
+        "www.${openBookshelvesDomain}" = {
+          extraConfig = ''
+            redir https://${openBookshelvesDomain}{uri} permanent
+          '';
+        };
+      }
+      // {
+        # Private loopback-only GoAccess analytics hub (access via: ssh -L 8089:127.0.0.1:8089 jon@corpus-db.org)
+        ":${toString goaccessPort}" = {
+          extraConfig = ''
+            bind 127.0.0.1
+            root * /var/lib/goaccess/html
+            file_server
+          '';
+        };
       };
+  };
+
+  # Privacy-first GoAccess analytics report generator (runs every 15 minutes against Caddy JSON logs)
+  systemd.services.goaccess-reports = {
+    description = "Generate GoAccess HTML analytics dashboards from Caddy JSON logs";
+    after = [ "caddy.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "caddy";
+      Group = "caddy";
+      ExecStart = "${goaccessReportScript}/bin/update-goaccess-reports";
+      MemoryMax = "256M";
+      CPUQuota = "50%";
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      NoNewPrivileges = true;
+      ReadOnlyPaths = [ "/var/log/caddy" ];
+      ReadWritePaths = [ "/var/lib/goaccess" ];
+    };
+  };
+
+  systemd.timers.goaccess-reports = {
+    description = "Refresh GoAccess analytics dashboards every 15 minutes";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "15min";
+      Persistent = true;
+    };
   };
 
   # CrowdSec IPS watching SSH & Caddy JSON access logs
@@ -248,7 +438,12 @@ in
           labels.type = "syslog";
         }
         {
-          filenames = [ "/var/log/caddy/access.log" ];
+          filenames = [
+            "/var/log/caddy/access.log"
+            "/var/log/caddy/corpus-db.log"
+            "/var/log/caddy/macro-etym.log"
+            "/var/log/caddy/open-bookshelves.log"
+          ];
           labels.type = "caddy";
         }
       ];
@@ -256,6 +451,40 @@ in
   };
 
   services.crowdsec-firewall-bouncer.enable = true;
+
+  # Immediately firewall-ban automated scanners probing PHP, WordPress, dotfiles, or Vite /@fs/ paths
+  environment.etc."crowdsec/scenarios/local-php-probe-ban.yaml".text = ''
+    type: leaky
+    name: local/php-wp-probe-ban
+    description: "Ban scanners probing .php, WordPress, .env, .git, .svn, or /@fs/ paths (none of which exist on this host)"
+    filter: >-
+      evt.Meta.service == 'http' &&
+      (
+        Lower(evt.Meta.http_path) endsWith '.php' ||
+        Lower(evt.Meta.http_path) contains '/wp-admin' ||
+        Lower(evt.Meta.http_path) contains '/wp-login' ||
+        Lower(evt.Meta.http_path) contains '/wp-content' ||
+        Lower(evt.Meta.http_path) contains '/wp-includes' ||
+        Lower(evt.Meta.http_path) contains '/.env' ||
+        Lower(evt.Meta.http_path) contains '/.git' ||
+        Lower(evt.Meta.http_path) contains '/.svn' ||
+        Lower(evt.Meta.http_path) contains '/@fs/' ||
+        Lower(evt.Meta.http_path) contains 'wlwmanifest.xml'
+      )
+    groupby: "evt.Meta.source_ip"
+    capacity: 1
+    leakspeed: "10m"
+    blackhole: 10m
+    labels:
+      remediation: true
+      classification:
+        - attack.T1595
+      behavior: "http:scan"
+      label: "PHP / WordPress / Dotfile Scanner"
+      spoofable: 0
+      service: http
+      confidence: 3
+  '';
 
   # Hardened SSH & strict firewall (only 22, 80, 443)
   services.openssh = {
@@ -294,7 +523,14 @@ in
     "d /var/lib/macroetym 0755 jon users -"
     "d /var/lib/macroetym/texts 0755 jon users -"
     "d /var/lib/macroetym/cache 0755 jon users -"
+    "d /var/lib/open-bookshelves 0755 jon users -"
+    "d /var/lib/open-bookshelves/graphs 0755 jon users -"
+    "d /var/lib/open-bookshelves/covers 0755 jon users -"
+    "d /var/lib/open-bookshelves/store 0755 jon users -"
+    "d /var/lib/goaccess 0750 caddy caddy -"
+    "d /var/lib/goaccess/html 0750 caddy caddy -"
     "d /var/log/caddy 0750 caddy caddy -"
+    "z /var/log/caddy/*.log 0640 caddy caddy -"
   ];
 
   nix.settings = {
